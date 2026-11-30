@@ -106,12 +106,20 @@ _SKILL_MD = """# {pid} · 小说 → 短剧流水线 执行手册
    段内剧情 INPUT 块 + Picture 参考声明），资料库分镜卡展示的 Prompt 全文即此拼装结果，
    与批量出图同源。LLM 不要在 storyboard 里写图片提示词，也不要模拟 `@` 引用语法
    （参考图由服务端按有图资产自动注入，`@名称` 是本地编辑器语法，写进提示词会原样发给模型）。
-6. 阶段依赖（前一步产物是后一步输入，缺失先补上游）：
+6. **H3 官方提示词写法（2026-11-30 引入官方 skill）**：所有 image.prompt 遵循四原则——
+   ①任务先行（是什么图+主体动作，风格殿后）②布局先行（网格用官方语法
+   "N rows and M columns" / "N×M (rows × columns)"）③风格=可见细节
+   （禁 premium/high-end/cinematic 等 quality 空词）④图内无文字时加
+   "The image contains no text, letters, numbers."。参考声明用官方
+   `<Subject N>` 关系式（fully/partially preserved、attribute transfer、
+   weak style reference），叙述最终状态不写编辑指令。各技能 references/
+   h3-prompt-writing.md 是权威提炼，写提示词前先过一遍。
+7. 阶段依赖（前一步产物是后一步输入，缺失先补上游）：
    outline → cast（characters）→ art（scenes/props）→ script → storyboard
-7. 每阶段：读 `skills/novel-<stage>/SKILL.md` 与 `references/` 规则原文 →
+8. 每阶段：读 `skills/novel-<stage>/SKILL.md` 与 `references/` 规则原文 →
    按规则产出 → 自跑质量门 → 过门才写 `out/<阶段契约名>`；不过门按违规明细修复后重跑。
-8. `out/` 只放 5 个契约 JSON；引用路径（如有）一律项目相对路径。
-9. 不要改本包 skills/ 与 config/；不要输出解释性文件进 out/。
+9. `out/` 只放 5 个契约 JSON；引用路径（如有）一律项目相对路径。
+10. 不要改本包 skills/ 与 config/；不要输出解释性文件进 out/。
 
 ## 阶段 → 输入 → 输出
 | 阶段 | 输入 | 输出 out/ |

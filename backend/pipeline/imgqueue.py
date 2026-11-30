@@ -227,7 +227,9 @@ CHAR_SHEET_TEMPLATE_DEFAULT = (
     "CENTER: true 90-degree side-profile full body, same facing orientation; "
     "RIGHT: rear view full body. Identical face, hairstyle, outfit, colors, body "
     "proportions and height across all three views; clean flat studio lighting; "
-    "orthographic model-sheet style, no background props, not a cinematic illustration."
+    "orthographic model-sheet style, no background props, not a cinematic illustration. "
+    "The image contains no text, letters, numbers, labels or captions — do not add "
+    "FRONT / SIDE / BACK panel labels or any other lettering."
 )
 
 

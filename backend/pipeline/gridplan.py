@@ -52,6 +52,7 @@ Select panels based on meaningful visual changes, not equal time intervals. Ever
 ## 2. ADAPTIVE PANEL COUNT AND GRID LAYOUT
 Follow the panel plan. The grid may use one or multiple rows and two to four columns; larger panels for establishing shots, reveals or climaxes; smaller panels for inserts, reactions and details.
 Arrange panels in chronological reading order (left to right, top to bottom), consistent gutters, clearly separated panel boundaries, professional storyboard-sheet layout. Keep every panel large enough to read pose, action, framing and spatial arrangement.
+State the grid explicitly as rows and columns in the official syntax (for example "2 rows and 3 columns" or "3×2 (rows × columns)"); describe irregular layouts directly such as "3 panels on the top row and 2 on the bottom row", and address a single panel as "row 2, column 1" when needed.
 Do not force unused empty cells to complete a rectangular grid. Do not add decorative, repeated or filler panels.
 
 ## 3. CINEMATIC SHOT DESIGN
