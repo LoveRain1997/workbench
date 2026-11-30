@@ -226,16 +226,23 @@ const libLink = computed(() => withPid('/library'))
 const arrangeLink = computed(() => withPid('/arrange'))
 const queueLink = computed(() => withPid('/queue'))
 
-/* 重启后端 + 刷新前端：POST /api/system/restart-backend（后端派生分离进程自重启），
- * 然后每秒探活 /api/projects，通了即整页刷新（最长等 30s）。 */
+/* 重启后端 + 刷新前端：POST /api/system/restart-backend（后端派生分离进程自重启）。
+ * 两阶段等待（2026-11-30 用户实测"重启后界面不刷新"根因：旧进程死前还有 ~2s
+ * 存活窗口——单阶段探活第一次就打到旧进程 → 过早 reload 拿到旧状态）：
+ *   阶段一：等旧进程真的下线（探活失败，最长 10s；一直活着也继续走阶段二）；
+ *   阶段二：等新进程就绪（最长 60s），通了才整页刷新。 */
 async function restartBackend() {
   if (restarting.value) return
   restarting.value = true
   ElMessage.info('后端重启中，页面将在就绪后自动刷新…')
   try { await req('/api/system/restart-backend', { method: 'POST' }) } catch { /* 连接随进程终止，预期内 */ }
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 10; i++) {
     await new Promise(r => setTimeout(r, 1000))
-    try { await req('/api/projects'); location.reload(); return } catch { /* 还没起来，继续等 */ }
+    try { await req('/api/projects') } catch { break }   // 旧进程下线
+  }
+  for (let i = 0; i < 60; i++) {
+    await new Promise(r => setTimeout(r, 1000))
+    try { await req('/api/projects'); location.reload(); return } catch { /* 新进程还没就绪 */ }
   }
   ElMessage.error('后端重启超时——请手动刷新页面')
   restarting.value = false
