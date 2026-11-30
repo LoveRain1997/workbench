@@ -1,0 +1,133 @@
+/* ============================================================
+   导演工作台设计令牌（ui-ux-pro-max 检索定案：video production dashboard）
+   Dark console · #0F172A 底 / #192134 卡 · 粉 #EC4899 主 · 蓝 #2563EB 强调
+   Fira Sans 正文 + Fira Code 标题/数字 · Swiss 简约 · 动效 150-300ms
+   实现：覆盖 Element Plus CSS 变量（框架组件原生吃令牌，不手绘控件）
+   ============================================================ */
+@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap');
+
+:root {
+  /* Rev.2.0 §10.1 语义 Token（Rev.3.0 色板更新：主操作 #DB2777 / 面板 #172235） */
+  --bg-app: #0B1220;
+  --bg-sidebar: #0E1728;
+  --bg-panel: #172235;
+  --bg-elevated: #263449;
+  --bg-muted: #263449;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --accent-primary: #DB2777;            /* 唯一主要生成/确认操作（Rev.3.0） */
+  --accent-blue: #3B82F6;               /* 链接、辅助交互、选中 */
+  --success: #22C55E;
+  --warning: #F59E0B;
+  --danger: #EF4444;
+
+  /* Element Plus 语义色 → 设计系统 */
+  --el-color-primary: #DB2777;
+  --el-color-primary-light-3: #E861A6;
+  --el-color-primary-light-5: #F096C4;
+  --el-color-primary-light-7: #F7BFDF;
+  --el-color-primary-light-8: #FADCEC;
+  --el-color-primary-light-9: rgba(219, 39, 119, 0.12);
+  --el-color-primary-dark-2: #B01D63;
+
+  --el-bg-color: #0F172A;               /* 页面底 */
+  --el-bg-color-overlay: #192134;       /* 卡/弹层 */
+  --el-bg-color-page: #0B1120;
+  --el-fill-color-blank: #192134;
+  --el-fill-color-light: #1E2A44;
+  --el-fill-color-lighter: #16203A;
+  --el-text-color-primary: #F1F5F9;
+  --el-text-color-regular: #CBD5E1;
+  --el-text-color-secondary: #94A3B8;
+  --el-text-color-placeholder: #64748B;
+  --el-text-color-disabled: #475569;
+  --el-border-color: rgba(255, 255, 255, 0.10);
+  --el-border-color-light: rgba(255, 255, 255, 0.08);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-color-danger: #DC2626;
+  --el-color-success: #22C55E;
+  --el-color-warning: #F59E0B;
+  --el-color-info: #2563EB;
+
+  /* 字体：Fira Sans 正文 / Fira Code 标题与数字 */
+  --el-font-family: 'Fira Sans', 'Microsoft YaHei', system-ui, sans-serif;
+  --wb-font-heading: 'Fira Code', 'Fira Sans', monospace;
+}
+
+html, body { margin: 0; background: var(--el-bg-color-page); color: var(--el-text-color-primary); font-family: var(--el-font-family); }
+#app { height: 100vh; }
+
+/* 标题/数字用 Fira Code（品牌等宽感） */
+h1, h2, h3, .wb-heading, .el-page-header__content, .el-card__header { font-family: var(--wb-font-heading); }
+
+/* 滚动条收敛（暗色控制台） */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* 可点元素显式指针 + 悬停过渡（UX 准则） */
+.el-menu-item, .el-button, .el-link, .el-tag, .el-radio { cursor: pointer; }
+.el-card { transition: border-color .2s ease, box-shadow .2s ease; }
+.el-card:hover { border-color: rgba(236, 72, 153, .35); }
+a, button, [role="button"] { cursor: pointer; }
+
+/* 键盘焦点可见（accessibility） */
+:focus-visible { outline: 2px solid #EC4899; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* 侧栏导航品牌区 */
+.wb-brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px 14px; }
+.wb-brand .wb-logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #EC4899, #2563EB); display: flex; align-items: center; justify-content: center; }
+.wb-brand .wb-name { font-family: var(--wb-font-heading); font-weight: 700; font-size: 15px; color: #F1F5F9; letter-spacing: .5px; }
+.wb-nav-foot { position: absolute; bottom: 0; left: 0; right: 0; padding: 12px 16px; border-top: 1px solid rgba(255,255,255,.06); }
+
+/* 页头模式 */
+.wb-page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.wb-page-head .wb-title { font-size: 18px; font-weight: 700; font-family: var(--wb-font-heading); }
+.wb-page-head .wb-sub { color: var(--el-text-color-secondary); font-size: 13px; }
+.wb-page-head .wb-actions { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+/* 页头项目下拉旁的当前项目 ✓ 标识（全局 store 记忆，跨页一致） */
+.cur-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px;
+  border: 1px solid rgba(34, 197, 94, 0.45); border-radius: 999px;
+  background: rgba(34, 197, 94, 0.08); color: #4ADE80;
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; max-width: 260px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 状态点 */
+.wb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+.wb-dot.ok { background: #22C55E; } .wb-dot.warn { background: #F59E0B; } .wb-dot.err { background: #DC2626; }
+.wb-dot.idle { background: var(--el-text-color-placeholder, #9CA3AF); }   /* 常态中性（#2：待生成不是警告） */
+.wb-dot.run { background: #3B82F6; }                                       /* 忙碌=工作中（#4：忙不是警告） */
+
+/* ================= 手机窄屏兼容（2026-11-29，审查报告移动端适配） ================= */
+/* 主容器：桌面内边距由 App.vue el-main 提供（22/26）；窄屏收紧 */
+@media (max-width: 768px) {
+  .wb-main { padding: 12px 12px 20px !important; }
+  /* 页头：标题与操作换行堆叠 */
+  .wb-page-head { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .wb-page-head .wb-actions { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .wb-page-head .wb-actions .el-button { margin-left: 0; }
+  /* 弹窗与确认框不超出屏宽 */
+  .el-dialog { max-width: calc(100vw - 20px) !important; }
+  .el-message-box { max-width: calc(100vw - 20px); }
+  .el-drawer.rtl, .el-drawer.ltr { max-width: 92vw; }
+  /* Element 表格内部自带横向滚动，收紧字号提升密度 */
+  .el-table { font-size: 12px; }
+  /* 关键：阻断 min-content 撑宽链——el-tabs 导航（如 角色6·场景5·道具3·关键帧209 ≈430px）
+     会把页面容器撑到宽于视口，导致整页横向溢出（2026-11-29 截图实测）。
+     允许所有元素收缩到 0，tabs/筛选行才能触发自身换行或滚动逻辑。 */
+  .wb-main, .wb-main * { min-width: 0; }
+  .el-tabs__nav-wrap, .el-tabs__nav-scroll { overflow-x: auto !important; }
+  /* 流水线五步条：窄屏改横向滚动（内容宽 > 视口时不换行挤压） */
+  .el-steps { overflow-x: auto; }
+  .wb-main .el-steps .el-step { flex: 0 0 auto; min-width: 150px; }
+  /* 标签页溢出可横滑 */
+  .el-tabs__nav-wrap { overflow-x: auto; }
+}

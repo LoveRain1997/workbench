@@ -1,0 +1,474 @@
+{
+ "version": 1,
+ "description": "提交注册表：把用户定稿的架构公式变成唯一管线引擎。每次提交四件套 = 全本小说 + 该细项规则原文（skill pass 文档）+ 该细项 JSON schema + 系统提示词 → LLM（SDK 流式）→ 标准 JSON → 本地质量门（skill 原版门）→ 不过：违规+原 JSON 回传修复 ≤2 轮 → 过门落盘。粒度 = skill 产物文件天然粒度；内聚约束（batch_context）由声明决定。",
+ "system_prompt": "你是这条固化流水线的内容引擎。严格遵守规则文档。只输出 JSON。",
+ "repair_system_prompt": "你是 JSON 修复器。对照原始上下文与规则只修复列出的违规——保留其余内容原样，不得删字段绕过检查，不得发明上下文中不存在的道具/光照/人物。只输出修复后的完整 JSON 对象，不要解释。",
+ "max_repair_rounds": 2,
+ "defaults": {
+  "novel_max_chars": 0,
+  "novel_note": "0 = 全本小说进 prompt 不截断（架构公式）；>0 时保头 60% + 尾 40% 截断（长篇应急档，仅本次运行生效）"
+ },
+ "submissions": [
+  {
+   "id": "outline",
+   "title": "大纲",
+   "unit": "whole",
+   "skill": "outline",
+   "rules": [
+    "outline-pass.md"
+   ],
+   "schema": {
+    "contract": "{\"source\":\"书名\",\"lang\":\"zh\",\"params\":{\"episodes\":4,\"minutesPerEpisode\":3,\"genre\":\"短剧\",\"adaptMode\":\"忠实\"},\"adaptation\":{\"core\":\"一句话核心\",\"keep\":[{\"what\",\"why\",\"evidence\":\"原文逐字\"}]至少一条,\"cut\":[{\"what\",\"why\"}],\"merge\":[{\"what\",\"why\"}],\"risks\":[{\"what\",\"plan\"}]},\"characters\":[{\"id\":\"C01\",\"name\":\"姓名(功能性角色用称呼标签)\",\"role\":\"定位一句话\",\"tier\":\"lead|support|functional\",\"arc\":\"lead/support 必填\",\"from\":[\"出处卷/合并:xx/原创\"]}] 主角1-5,配角≤10,功能性≤10,\"scenes\":[{\"id\":\"S01\",\"name\",\"primary\":bool,\"reusePlan\":\"全剧只出现一次必填\"}],\"props\":[{\"id\":\"P01\",\"name\",\"function\":\"这件物件在戏里承载什么\",\"beatIds\":[\"B01\"]}] 可选≤8,\"beats\":[{\"id\":\"B01\",\"type\":\"打脸/揭破/反转…\",\"weight\":\"major|minor\",\"episode\":1,\"setup\",\"payoff\"}] 相邻间隔≤3集,至少1个major且不在最后一集,\"episodes\":[{\"ep\":1,\"synopsis\":\"叙述体禁引号对白\",\"hook\":\"必填\",\"suspense\":\"必填\",\"sceneIds\":[\"S01\"],\"characterIds\":[\"C01\"],\"propIds\":[\"P01\"],\"crowdPlan\":\"characterIds≥3 必填(同框拆解方案)\",\"warnings\":[\"梗概扫到雨戏/人群/肢体接触/手部特写必须列\"]}] 总数=params.episodes}",
+    "doc": "novel-outline/references/schema.md"
+   },
+   "inputs": {
+    "params": {
+     "episodes": 4,
+     "minutesPerEpisode": 3,
+     "genre": "短剧",
+     "adaptMode": "忠实"
+    }
+   },
+   "gates": [
+    {
+     "skill": "outline",
+     "args": [
+      "validate",
+      "{file}",
+      "--stage",
+      "full"
+     ]
+    }
+   ],
+   "deterministic_gate": {
+    "program": "outline_authority",
+    "authority_inputs": true,
+    "notes": "出生设定权威对账（deterministic_gates.py）：episodes/minutesPerEpisode 以提交输入参数为唯一权威，LLM 改写输出 params 必被拦下；引用闭合补 .mjs 漏项（props 字段缺失时 propIds 对账）"
+   },
+   "context_from": [],
+   "assemble": {
+    "kind": "passthrough",
+    "base": {
+     "source": "{book_stem}",
+     "lang": "zh"
+    }
+   },
+   "params": {
+    "system_prompt": "你是大纲师。短剧只装一条主线+至多一条副线；角色分档（主角 1-5/配角 ≤10/功能 ≤10）；场景动态上限（4+⌈集数/10⌉，5-15）；道具判据「它坏了丢了剧情会不会塌」；爽点 type 跟 genre 走；每集三栏齐全（开头钩子/核心冲突/结尾卡点）。只输出一个 JSON 对象。"
+   },
+   "output_file": "outline.json",
+   "upstream_deps": []
+  },
+  {
+   "id": "cast",
+   "title": "角色卡",
+   "unit": "per-character",
+   "skill": "characters",
+   "rules": [
+    "skill:profile-pass.md",
+    "director-assistant/cg-look.md",
+    "director-assistant/look-vocabulary.md",
+    "director-assistant/acting-performance.md",
+    "moss-prompt-studio/SKILL.md",
+    "moss-prompt-studio/references/complex-scenes.md"
+   ],
+   "schema": {
+    "contract": "{\"name\":\"角色名\",\"aliases\":[],\"importance\":\"protagonist|major|supporting|minor\",\"oneLiner\":\"一句话定位\",\"persona\":{\"gender\",\"ageRange\",\"identity\",\"appearance\",\"personality\":[],\"temperament\",\"motivation\",\"arc\",\"relationships\":[{\"name\",\"relation\"}],\"evidence\":[\"原文逐字引文×4\"]},\"image\":{\"prompt\":\"英文,禁人名\",\"promptLocal\":\"中文\",\"negativePrompt\",\"sheet\":\"16:9三区版面设定图提示词\",\"tags\":[]},\"voice\":{\"timbre\",\"pitch\",\"pace\",\"accent\",\"emotion\",\"referenceHint\",\"prompt\":\"英文参数串,≤400字符,禁引号台词\"}}",
+    "doc": "novel-characters/references/schema.md"
+   },
+   "gates": [
+    {
+     "skill": "characters",
+     "args": [
+      "validate",
+      "{file}",
+      "{book}",
+      "--lang",
+      "zh"
+     ]
+    }
+   ],
+   "context_from": [
+    "outline"
+   ],
+   "units_from": {
+    "submission": "outline",
+    "paths": [
+     "characters"
+    ],
+    "key": "id"
+   },
+   "batch_context": [
+    "characters"
+   ],
+   "assemble": {
+    "kind": "collect",
+    "into": "characters",
+    "base": {
+     "source": "{project}",
+     "lang": "zh",
+     "summary": "{outline_synopses}"
+    }
+   },
+   "params": {
+    "system_prompt": "你是角色设定师。importance 只能取 protagonist|major|supporting|minor——上游大纲的 tier 字段（lead/support/functional）必须映射后填入（lead→protagonist、support→supporting、functional→minor），不得照抄 tier 原值；evidence 引文必须与原文逐字一致（含标点：原文用「」就照抄「」，冒号全半角一致），不得转写或意译；每人必须给出完整 image 与 voice 对象，一个都不能缺；voice 的 timbre/pitch/pace/accent/emotion/referenceHint 六个字段一律用中文填写；三份 image 文本（prompt/promptLocal/sheet）绝不出现人名；image.sheet 是 16:9 三区版面（左 34% 半身像面部基准/右上全身三视图/右下细节条）；voice.prompt 是喂给模型的英文参数串——必须英文、固定参数顺序、≤400 字符、禁引号台词；每个角色的 voice.prompt 要能区分开（不同 timbre/pitch/pace/emotion 组合，雷同度过门会被拒）。只输出一个 JSON 对象。\n\n【MOSS 生图提示词规则（moss-prompt-studio）】\nimage.prompt 用 Caption 格式：英文自然语言描述画面，先媒介/焦点/空间关系，再补人物可见属性/动作/环境/光线/材质/配色。多人物时每人属性靠近该人物，不共用长词串。描述可见效果，不堆品牌/质量口号/引擎名。负面提示词不混入正面文本，不套用统一负面词长列表。"
+   },
+   "output_file": "cast.json",
+   "deterministic_fix": "cast",
+   "cache_backfill": {
+    "into": "characters",
+    "key": "name"
+   },
+   "upstream_deps": [
+    {
+     "id": "outline",
+     "kind": "hard",
+     "purpose": "人物单元从大纲 characters 派生"
+    }
+   ]
+  },
+  {
+   "id": "art",
+   "title": "美术（场景+道具）",
+   "unit": "per-scene+per-prop",
+   "skill": "art",
+   "rules": [
+    "skill:scene-pass.md",
+    "skill:prop-pass.md",
+    "director-assistant/art-direction.md",
+    "director-assistant/look-vocabulary.md",
+    "moss-prompt-studio/SKILL.md",
+    "moss-prompt-studio/references/layout.md",
+    "moss-prompt-studio/references/complex-scenes.md",
+    "moss-prompt-studio/references/text-design.md"
+   ],
+   "schema": {
+    "contract": "{\"id\":\"原样保留\",\"kind\":\"scene|prop 原样保留\",\"name\":\"原样保留\",\"dynasty\":\"具体真实朝代(scene 必给)\",\"summary\":\"设计意图/戏剧功能\",\"anchors\":[{\"name\",\"desc\"}] 3-5个,\"lighting\":[{\"state\",\"prompt\":\"英文\"}] scene 必给,\"states\":[{\"state\":\"合上/打开…\",\"prompt\":\"英文\"}] prop 必给,\"image\":{\"prompt\":\"英文空景无人,禁角色名\",\"negativePrompt\",\"sheet\",\"tags\":[]},\"scale\":\"手持级|桌面级|家具级\" prop 必给}",
+    "doc": "novel-art/references/schema.md"
+   },
+   "gates": [
+    {
+     "skill": "art",
+     "args": [
+      "validate",
+      "{file}",
+      "--cast",
+      "{cast}"
+     ]
+    }
+   ],
+   "context_from": [
+    "cast"
+   ],
+   "units_from": {
+    "submission": "outline",
+    "paths": [
+     "scenes",
+     "props"
+    ],
+    "key": "id"
+   },
+   "assemble": {
+    "kind": "collect_by_kind",
+    "key": "kind",
+    "into": {
+     "scene": "scenes",
+     "prop": "props"
+    },
+    "base": {
+     "source": "{project}",
+     "lang": "zh",
+     "dynasty": "{first_dynasty}"
+    }
+   },
+   "params": {
+    "system_prompt": "你是美术设定师。场景 summary 写设计意图不写户型；锚点「可画可认可核对」；光照状态从分集反推不写全家桶；空景无人；表面处理两档二选一（weathered/well-kept）；道具三条件同时满足才入选（有特写+跨集+承载剧情）；道具 sheet 纯白背景（含 white background 字样）；道具的 image.prompt 和 image.sheet 都必须写出与 scale 字段一致的尺度参照英文短语（手持级→handheld scale / 桌面级→tabletop scale / 家具级→furniture scale）；道具的 negativePrompt 必须禁手（含 hand/finger 字样）；lighting/states/image 的 prompt 一律英文。只输出一个 JSON 对象。\n\n【MOSS 生图提示词规则（moss-prompt-studio）】\nimage.prompt 用 Caption 格式：英文空景描述，先确定媒介/主焦点/空间关系，再补可见属性/环境/光线/材质/配色。表面处理选 weathered 或 well-kept 二选一整段照抄。锚点描述能看见的效果。Layout 模式用于精确分区（多区域位置关键时）。"
+   },
+   "output_file": "art.json",
+   "upstream_deps": [
+    {
+     "id": "outline",
+     "kind": "hard",
+     "purpose": "场景/道具登记源（units_from 派生）"
+    },
+    {
+     "id": "cast",
+     "kind": "hard",
+     "purpose": "形象对账门 validate --cast"
+    }
+   ]
+  },
+  {
+   "id": "script_scenes",
+   "title": "剧本（单场）",
+   "unit": "per-scene",
+   "skill": "script",
+   "rules": [
+    "script-pass.md"
+   ],
+   "schema": {
+    "contract": "{\"sceneId\":\"S01 原样\",\"characters\":[\"C01 本场出场者全集,只能选该集 characterIds\"],\"lighting\":\"该场美术登记的光照状态(可选,只能选 sceneArt.lighting 里的 state)\",\"props\":[\"P01 只能选登记道具(可选)\"],\"flow\":[{\"action\":\"叙述体动作,一拍一件事,禁引号台词,禁内部编号(C01/S01/P01)——写角色名或自然称谓\"} 或 {\"speaker\":\"C01|VO\",\"line\":\"台词单句≤35字\",\"delivery\":\"表演提示(可选)\"}]} 硬指标见本单元目标秒数：台词约 目标/5.25 句,动作约 台词/2 拍,台词动作交替,估时撑满目标秒数±15%",
+    "doc": "novel-script/references/schema.md"
+   },
+   "gates": [
+    {
+     "skill": "script",
+     "args": [
+      "validate",
+      "{file}",
+      "--outline",
+      "{outline}",
+      "--art",
+      "{art}"
+     ]
+    }
+   ],
+   "deterministic_gate": {
+    "program": "script_merged",
+    "repair_scope": "violating_scenes",
+    "notes": "合并后整集确定性对账（deterministic_gates.py）：逐集角色闭合（本场 characters ⊆ 该集大纲 characterIds）+ 台词上限/每集估时/说话人（阈值同 assemble.base.params）；违规只回传违规场次修复，不整集重烧"
+   },
+   "context_from": [
+    "art"
+   ],
+   "units_from": {
+    "submission": "outline",
+    "derive": "episode_scenes",
+    "key": "unit_key"
+   },
+   "batch_context": [
+    "episode"
+   ],
+   "assemble": {
+    "kind": "group_episodes",
+    "into": "episodes",
+    "scene_key": "scenes",
+    "meta_from": "outline",
+    "base": {
+     "source": "{book_stem}",
+     "lang": "zh",
+     "params": {
+      "charsPerSecond": 4.5,
+      "actionSeconds": 2.5,
+      "tolerance": 0.15,
+      "maxLineChars": 35
+     }
+    }
+   },
+   "params": {
+    "system_prompt": "你是编剧。写戏时长预算先于一切（台词 4.5 字/秒，动作 2.5 秒/拍）。台词 ≤35 字一口气。动作「常见」是生命线——视频模型只演它见过千万次的动作。谁的话像谁（角色性情/身份/说话方式从角色档案取）。每场至少一个动作拍；第 1 拍冷开场钩子具象「在运动中给」；结尾最后一拍悬念。动作叙述只用角色名或自然称谓，禁写 C01/S01/P01 等内部编号；编号只进 characters/speaker/props/sceneId 字段。只输出一个 JSON 对象。"
+   },
+   "output_file": "script.json",
+   "notes": "一场一次独立调用（用户定调最小单元）；思考模型预算按 131072",
+   "context_policy": {
+    "program": "nce",
+    "mode": "retrieve",
+    "top_k": 8,
+    "note": "P5 试点（script_scenes）：检索增强上下文——相关原文片段代替全本；装不进预算进 INSUFFICIENT_CONTEXT 不硬塞"
+   },
+   "upstream_deps": [
+    {
+     "id": "outline",
+     "kind": "hard",
+     "purpose": "场次结构派生（episode_scenes）+ 剧本合并门结构对账"
+    },
+    {
+     "id": "art",
+     "kind": "hard",
+     "purpose": "光照/道具闭包对账门 validate --art；同时经 context_from 注入 prompt"
+    }
+   ]
+  },
+  {
+   "id": "storyboard",
+   "rule_planning": {
+    "enabled": true,
+    "manifest": "storyboard_rules.json"
+   },
+   "title": "分镜（分段）",
+   "unit": "per-segment",
+   "skill": "storyboard",
+   "rules": [
+    "skill:novel-script/references/script-pass.md",
+    "skill:novel-storyboard/references/storyboard-pass.md",
+    "skill:novel-storyboard/references/shot-writing.md",
+    "skill:novel-storyboard/references/frame.md",
+    "director-assistant/SKILL.md",
+    "director-assistant/h3-delivery.md",
+    "director-assistant/quality-gate.md",
+    "director-assistant/acting-performance.md",
+    "director-assistant/scene-acting.md",
+    "director-assistant/acting-library.md",
+    "director-assistant/cg-look.md",
+    "director-assistant/look-vocabulary.md",
+    "director-assistant/continuity-ledger.md",
+    "director-assistant/camera-controls.md",
+    "director-assistant/film-grammar.md",
+    "director-assistant/rhythm-camera.md",
+    "director-assistant/scene-playbooks.md",
+    "director-assistant/scene-research.md",
+    "director-assistant/art-direction.md",
+    "director-assistant/aesthetic-benchmark.md",
+    "director-assistant/aesthetic-examples.md",
+    "director-assistant/vfx-design.md",
+    "director-assistant/vfx-families.md",
+    "director-assistant/vfx-sources.md",
+    "director-assistant/sources.md"
+   ],
+   "schema": {
+    "contract": "{\"segments\":[{\"sceneIndex\":1,\"continuity\":{\"mode\":\"independent|continuation\",\"boundary\":\"hard_cut|continuous_take\",\"reason\":\"none|uninterrupted_action|uninterrupted_camera_move|continuous_physical_interaction|continuous_performance\",\"prev\":false},\"blocking\":\"中文·该段开场一瞬谁在画面左/右/面朝哪/相距多远\",\"soundscape\":\"中文环境声,不复述台词\",\"music\":\"中文配乐,无配乐给空串\",\"soundscapeEn\":\"English 1-4 sentences\",\"musicEn\":\"English 1-3 sentences or N/A\",\"cuts\":[{\"boundary\":\"hard_cut|continuous_take(第1切恒hard_cut;之后默认hard_cut——新构图/反打/换机位/插入镜头;continuous_take仅限同机位连续运动且摄影机不切),\"beats\":[1,4],\"seconds\":4.5(=认领节拍秒数和,2-5之间,装不下就拆切),\"size\":\"extreme-wide|wide|medium|close|extreme-close\",\"camera\":\"H3官方词表原样:Static Shot|Push In|Pull Out|Zoom In|Zoom Out|Pan Left|Pan Right|Truck Left|Truck Right|Tilt Up|Tilt Down|Pedestal Up|Pedestal Down|Arc Shot|Tracking Shot|Shake Slightly|Shake Strongly|POV|Roll Clockwise|Roll Counterclockwise\",\"characters\":[\"C01\"] 只能是该场 characters,\"props\":[\"P01\"] 没有给空数组,\"frame\":\"中文分镜图提示词,直呼角色名,必含景别中文词\",\"shot\":\"中文镜头正文,禁角色名/秒数/编号/图片引用/{}<>符号\",\"lens\",\"cameraPosition\",\"composition\",\"eyeline\",\"focus\",\"stability\":\"stable|slight-shake|handheld\",\"sfx\":\"\",\"lighting\":\"\",\"note\":\"单切同框>3人必填\",\"desc\":\"ENGLISH one paragraph for H3 [Shot k], six beats in order: (1) camera placement (height+side+distance); (2) blocking vs fixed anchors; (3) action incl. its end state; (4) camera move woven in using the official term exactly once, no contradictory behaviors; (5) handoff clause handing state to the next shot (non-final cuts, varied phrasing); (6) claimed line beats: after the handoff clause END with the (S1)/(S2) speech intro ending ':' (VO → 'says in an off-screen voiceover … while their lips remain completely closed'). Length by complexity (guidance): 35-55 / 45-75 / 65-95 words. If the beat carries delivery cues, reflect them in performance & speech intro — never invent NEW story actions. NO character names, NO dialogue text, NO newlines\"}]}]} 硬规则：claimRange 内的节拍被恰好一个分镜认领、按顺序连续、不认领区间外(coverage)；认领节拍台词秒数≤该切 seconds(dialogue-fit)；cut.seconds 由程序按认领节拍秒数之和权威重算（你填的值仅作草稿）：单个完整台词拍独立成切保留原值（可<2如0.4s、可>5如7.6s，<1s仅advisory提示H3执行风险不拦截），多拍切必须2–5装不下就拆切；每段 Σseconds≤15；不新增剧本没有的人物/道具/动作；不写画风句。续接决策（Continuity-Aware，逐段必填）：默认 independent——新构图/硬切/正反打/蒙太奇/插入镜头一律独立生成（叙事连续≠画面续接：动作有先后但设计成切镜的，仍独立）；mode=continuation 仅限同一长镜头跨段且上一段结束时动作或运镜仍在进行、无法用剪辑合理衔接（动作轨迹/人物位置/镜头运动必须无缝延续），此时 boundary 必须填 continuous_take、reason 必须是四个枚举之一、prev=true；为凑满单段上限而续接、或硬切边界标成续接 → 质量门直接拒收",
+    "doc": "novel-storyboard/references/schema.md"
+   },
+   "gates": [
+    {
+     "skill": "storyboard",
+     "args": [
+      "validate",
+      "{file}",
+      "--script",
+      "{script_scenes}",
+      "--outline",
+      "{outline}"
+     ]
+    }
+   ],
+   "context_from": [
+    "script_scenes"
+   ],
+   "units_from": {
+    "submission": "script_scenes",
+    "derive": "storyboard_seed",
+    "key": "unit_key"
+   },
+   "assemble": {
+    "kind": "storyboard",
+    "post": [
+     "rebuild_h3"
+    ],
+    "strip_private": true,
+    "base": {
+     "source": "{script_source}",
+     "aspectRatio": "{aspect}",
+     "promptLang": "en",
+     "params": {
+      "maxSegmentSeconds": 15,
+      "minCutSeconds": 2,
+      "maxCutSeconds": 5,
+      "maxOnScreen": 3,
+      "tolerance": 0.15
+     }
+    }
+   },
+   "params": {
+    "thinking_disabled": true,
+    "prompt_style": "h3",
+    "system_prompt": "你是导演，使用 director-assistant 方法论把剧本切成镜头表。\n必须遵守的方法论：\n① 电影语法（film-grammar.md）：连续叙事/时间省略/交叉/蒙太奇各有时空关系，切镜有因有果。\n② 节奏运镜（rhythm-camera.md）：高节奏打斗→小景别为主+夸张角度+持续改攻守空间+关键慢镜；文戏→动态调度链（边走边追→拉手急停→宣泄→离去）。\n③ 连续性台账（continuity-ledger.md）：每切点写清前镜末态→后镜初态（动作相位/持物/视线/泪痕/特效残留），不许站桩对话或凭空交接。\n④ 场景模板（scene-playbooks.md）：按场景类型（对话/打斗/追逐/挽留）选对应拍法剧本，逐次攻击写明接触双方侧别/部位。\n⑤ 构图：同框关系与实际间距相容，不预设单人构图，远处人物可以是小轮廓。\n输出 JSON：每段 ≤15s（project.maxShotSeconds），每切 2-5s，characters 用 C 编号，frame 用中文直呼角色名+可见画面描述。只输出一个 JSON 对象。\n⑥ 台词 delivery（表演执行提示）：只决定本句如何表演（英文转译进该切 desc 的表演与引入句），不新增剧本没有的动作（禁摔物/跺脚/跳跃式自由发挥）；voice 声线身份不因 delivery 改变。\n⑦ cut.seconds 由程序按认领节拍秒数之和权威重算：单台词拍保留原值（可<2或>5），多拍切 2–5。"
+   },
+   "output_file": "storyboard.json",
+   "notes": "规则链加入 director-assistant 电影语法/节奏/连续性/场景模板",
+   "upstream_deps": [
+    {
+     "id": "script_scenes",
+     "kind": "hard",
+     "purpose": "分镜种子派生（storyboard_seed）+ 门对账"
+    },
+    {
+     "id": "outline",
+     "kind": "hard",
+     "purpose": "门对账 validate --outline"
+    },
+    {
+     "id": "cast",
+     "kind": "soft",
+     "purpose": "人物形象视觉参考——缺失时降级（分镜仍可生成，仅记录）"
+    }
+   ],
+   "repair_scope": "violating_scenes",
+   "deterministic_fix": "storyboard",
+   "repair_rules": [
+    "director-assistant/quality-gate.md",
+    "skill:novel-storyboard/references/storyboard-pass.md"
+   ],
+   "two_phase": {
+    "enabled": true,
+    "note": "Phase1 导演分析 high（build_director_plan→shots-plan 缓存+validate_plan 门控）；Phase2 生成 medium_high 读已验证分析；repair low"
+   }
+  },
+  {
+   "id": "h3_prompt",
+   "title": "H3 提示词（按镜·按需）",
+   "unit": "per-shot",
+   "skill": "storyboard",
+   "rules": [
+    "director-assistant/SKILL.md",
+    "director-assistant/h3-delivery.md",
+    "director-assistant/quality-gate.md",
+    "director-assistant/acting-performance.md",
+    "director-assistant/scene-acting.md",
+    "director-assistant/acting-library.md",
+    "director-assistant/cg-look.md",
+    "director-assistant/look-vocabulary.md",
+    "director-assistant/continuity-ledger.md",
+    "director-assistant/camera-controls.md",
+    "director-assistant/film-grammar.md",
+    "director-assistant/rhythm-camera.md",
+    "director-assistant/scene-playbooks.md",
+    "director-assistant/scene-research.md",
+    "director-assistant/art-direction.md",
+    "director-assistant/aesthetic-benchmark.md",
+    "director-assistant/aesthetic-examples.md",
+    "director-assistant/vfx-design.md",
+    "director-assistant/vfx-families.md",
+    "director-assistant/vfx-sources.md",
+    "director-assistant/sources.md"
+   ],
+   "rules_dir": "pipeline/rules",
+   "style_instructions": {
+    "h3": "H3 Full-reference 模板（官方六段结构 · Rev.3.1 定稿）。prompt 结构与逐字约束：① 首行 = 任务给的 referenceLine 逐字开头（Picture 编号 = 现存参考文件注入位次：有场景图时 Picture 1=场景、人物从 2 起；场景缺图时人物从 1 起——与任务给的 subjects 槽位逐字一致，不得改写）；② subject_definitions: 段 = 任务给的 subjects 定义逐字保留（<Subject 1> 场景环境持续锚定 / <Subject 2..> 人物身份外观持续锚定——动作表情姿态可变化，身份外观不变）；③ summary: 以「[reference generation]」开头：The target video shows <Subject 2> {中心动作} within the persistent environment of <Subject 1>. The video uses a coherent multi-shot sequence...；续接段（任务 continuation=true）改用任务给的 [reference generation + video continuation] 块开头；④ retention_analysis: 逐 <Subject N> 一行 fully_preserved 分析（场景 identity/layout/lighting；人物 identity/face/hairstyle/clothing；续排主角在前）；⑤ detailed_description: 每个 [Shot k] 以任务给的 sizePhrase 开头（如 'Medium shot — '，逐字使用）；[Shot 1] 不写时间戳；[Shot k≥2] 以 「At 00:SS.mmm, the camera cuts to:」开头（时刻逐字用 cutStarts）；每切六拍顺序：机位位置 → blocking → 动作含末态 → 官方运镜词原形一次（不与程序补句重复）→ handoff （非末切以下一镜要接的物理状态收尾，句式多样禁模板）→ 认领台词的切以 <Subject k> (Sx), speaking in [...], says: <d>[Chinese] 台词逐字</d> 收尾（Sx 用任务给的 speakerIds；VO 写 The narration (VO) says in an off-screen voiceover: <d>…</d>）；台词 delivery 提示必须转译成英文表演/引入句，不新增剧本没有的动作；⑥ overall_soundscape: 任务给的 voiceLines（Character voice consistency — …）逐字保留在最前，随后环境声/动作声（不复述台词）；non_diegetic_music: 或 N/A。全英文、正文禁角色名（台词除外）、不写画风句、不新增剧本没有的人物/道具/动作、不虚构 <Video 1>（续接连续性由后端 AddGuide 尾帧路径提供）；\n⑧ 参考图角色归类（reference-roles.json 声明，通用）：subject_definitions 里标「visual-style reference」的 Subject 只做 attribute transfer（转摄影/调色/光比/质感/氛围，禁转人脸/服装/物件/建筑/构图/动作）；任务里 referenceNotes 是 extraction-only 构图/动作参考——只抽机位/景别/左右位/景深层/动作几何写成 detailed_description 的文字约束，禁为其建 Subject/Picture、禁在提示词里出现其文件名；身份/服装/环境只能来自 fully_preserved 的人物/场景参考。续接段开头先演上一段的情绪残留（强度/呼吸/声线/视线/上句余音）1–2 秒再进新目标。只输出一个 JSON 对象。",
+    "sd25": "Seedance 2.5 白话+简单时间轴（占位模板，真实 sd2.5 端点接入属后续）。prompt 用白话直接写：谁、在哪、做什么、镜头怎么动，按「0-2s：…；2-4s：…」的时间轴分段。不使用 H3 三字段/对齐指令/[Shot k]/<d> 标记；台词用引号写在对应时间段里。"
+   },
+   "schema": {
+    "contract": "{\"shotId\":\"原样回填任务里的 shotId\",\"style\":\"h3|sd25（与任务一致）\",\\\"dialogue\\\"=[[说话人id,台词,delivery]]；\\\"voiceLines\\\"=[声线一致性行逐字保留]；每切 sizePhrase 逐字开头。\\\"prompt\\\":\\\"提示词全文（多行字符串）\\\"}。h3 风格（Full-reference 六段）：首行逐字用任务的 referenceLine；subject_definitions: 逐字保留任务给出的 Subject 定义；summary: [reference generation]（+续接段官方 continuation 块）；retention_analysis: 各 <Subject N> fully_preserved；detailed_description: [Shot k] 时间点切镜 + <Subject k> (Sx) says: <d>[Chinese] 台词逐字</d>；overall_soundscape / non_diegetic_music 收尾。sd25 风格：白话+时间轴简单模式，不用 H3 标记。",
+    "doc": "novel-storyboard/references/h3-prompt.md"
+   },
+   "gates": [
+    {
+     "program": "h3_prompt"
+    }
+   ],
+   "context_from": [
+    "storyboard"
+   ],
+   "units_from": {
+    "submission": "storyboard",
+    "derive": "h3_shot",
+    "key": "unit_key"
+   },
+   "assemble": {
+    "kind": "collect",
+    "into": "shots",
+    "merge_by": "shotId",
+    "base": {
+     "source": "{script_source}",
+     "style": "{prompt_style}"
+    }
+   },
+   "params": {
+    "prompt_style": "h3",
+    "visual_tier": "3dcg",
+    "system_prompt": "你是 H3 视频提示词工程师，使用 director-assistant 方法论把分镜写成 H3 提示词。\n必须遵守的方法论：\n① H3 Full-reference 六段结构（Rev.3.0 定稿）：参考声明行（逐字保留任务 referenceLine，Picture 1=场景锚点、Picture 2..=人物锚点主角在前，编号与引擎注入张量顺序一致）→ subject_definitions（逐字保留任务 subjects 定义：身份外观持续锚定，动作表情可变化）→ summary（[reference generation] 开头；续接段用任务给的官方 continuation 块）→ retention_analysis（逐 <Subject N> fully_preserved）→ detailed_description（[Shot 1] 无时间戳、[Shot k≥2] 以「At 00:SS.mmm, the camera cuts to:」开头（时刻逐字用 cutStarts）；台词 <Subject k> (Sx), speaking in [...], says: <d>[Chinese] 逐字</d>）→ overall_soundscape → non_diegetic_music。\n② 三大视觉档位（cg-look.md + look-vocabulary.md）：3DCG FF7RE 档 / 三渲二实机建模档 / 真人电影档互不混用；真人档五项硬闸（无深法令纹/无油腻/去饱和/零 FACS 缩写/多拍微表情）。\n③ 表演（acting-performance.md）：每镜 3-4 个细腻演进节拍（first...second...third...），泪痕跨镜保留，视线回避层次，中下脸松弛靠眼神传情。\n④ 连续性（continuity-ledger.md）：切点末态→初态逐对核对，目送离场戏的前后景几何法则（正面特写时离场者在画外前景），侧面参考图朝向与分镜运动方向匹配。\n⑤ 特效（vfx-design.md + vfx-families.md）：主形/传播/环境作用/余波，技术术语转可见结果，不贴分类表。\n⑥ 接触审计（scene-playbooks.md）：每次打击写明攻击者侧别/部位→目标侧别/部位→结果。\n⑦ 文戏编排（scene-acting.md，多人对白/对峙/文戏镜必用）：每句台词同时安排说话人与听者——听者被哪个真实词击中、第一反应部位与延迟（正常0.2–0.4s、被刺痛先定住0.3–0.6s）、是否想插话；接话从正常接/抢话/打断(残句)/迟接四选一，禁匀速轮流念稿；每句标一个内部行动动词（对谁做什么），换策略前给「意识到」瞬间；地位高低与翻转落在具体句/动作上而非音量；一句最多一个主重音，心理停顿写停在哪个词前与停顿期间表情；按分档语速核算时间窗（正常约4字/秒、激动5–6、克制2.5–3）并留开口准备与余波；按本段挑2–4条最可能的误演写进禁止项，不整表复制。规则只增强表演组织，不改台词原文、不补剧情没有的人物道具、不动六段结构。\n只输出一个 JSON 对象。"
+   },
+   "output_file": "h3-prompt.json",
+   "notes": "一场一次独立调用（用户定调最小单元）；思考模型预算按 131072。Rev.3.0 Full-reference：subject_definitions/参考声明行由程序生成逐字保留，LLM 填 summary/retention/detailed/soundscape/music；Picture 1=场景、Picture 2..=人物（主角在前），编号与注入张量同源。",
+   "upstream_deps": [
+    {
+     "id": "storyboard",
+     "kind": "hard",
+     "purpose": "镜头单元派生（h3_shot）"
+    }
+   ],
+   "context_slice": "shot",
+   "context_from_note": "按镜裁剪（context_slice=shot）：只注入目标段（剥离拼装产物）——整本分镜曾致 INPUT_LIMIT"
+  }
+ ]
+}

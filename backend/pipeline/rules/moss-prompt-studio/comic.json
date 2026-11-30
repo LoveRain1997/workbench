@@ -1,0 +1,54 @@
+{
+  "width": 1536,
+  "height": 2048,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "multi_panel",
+    "caption": "A two-panel colored adventure comic, one panel above the other, read from top to bottom, thin panel borders and white gutters. The same adult explorer with short black hair, a green jacket and brown backpack appears once per panel. Clear expressive faces, detailed stone ruins, warm daylight."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Upper panel: the adult explorer with short black hair and green jacket holds a folded map beside a carved stone door, looking toward the handle.",
+      "bbox": [
+        100,
+        90,
+        1436,
+        930
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "A readable rounded speech bubble near the explorer, tail pointing to the explorer in the upper panel.",
+      "text": "入口就在这里。",
+      "bbox": [
+        170,
+        130,
+        820,
+        280
+      ]
+    },
+    {
+      "label": "character",
+      "caption": "Lower panel: the same adult explorer with short black hair, green jacket and brown backpack opens the stone door with one hand, warm light falling through the gap.",
+      "bbox": [
+        100,
+        1100,
+        1436,
+        1950
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "A readable rounded speech bubble near the same explorer in the lower panel, with an unambiguous pointer tail.",
+      "text": "新的旅程开始了。",
+      "bbox": [
+        170,
+        1140,
+        1060,
+        1290
+      ]
+    }
+  ]
+}

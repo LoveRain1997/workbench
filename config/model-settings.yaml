@@ -1,0 +1,8 @@
+model_assets_root: models
+input_root: input
+image:
+  plan: graph_plan.json
+  per_plan: {}
+video:
+  plan: graph_plan.json
+  per_plan: {}

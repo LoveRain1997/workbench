@@ -1,0 +1,5 @@
+# Controller（fixture 模式）只需要这三样；Engine 的 torch 全家桶在 P2 由
+# services 独立虚拟环境锁定（实施文档 §6.2：Controller 不 import torch）
+fastapi>=0.115
+uvicorn>=0.30
+pyyaml>=6.0

@@ -1,0 +1,43 @@
+# ===== 密钥配置（真值只存本地）=====
+backend/config/llm.yaml
+config/server-settings.yaml
+config/engine-mode.yaml
+
+# ===== 本地运行产物 / 用户数据（永不发布）=====
+projects/
+projects_backup/
+# 模型仓：子目录是指向本机模型仓（如 E:/Users/.../ComfyUI/models）的 junction，
+# git 会穿透 junction 扫描几十 GB 模型文件——永不入库（设置页「模型设置」可改指向）
+models/
+projects_archived/
+backend/temp/
+backend/.gates.jsonl
+backend/work/
+backend/input/
+backend/backend_restart.log
+backend/logs/
+.gates.jsonl
+output/
+out/
+.video_agent/
+
+# ===== Python =====
+__pycache__/
+*.pyc
+.venv/
+backend/.venv/
+.pytest_cache/
+
+# ===== 前端 =====
+site/node_modules/
+site/dist/
+desktop/node_modules/
+desktop/dev-shell/
+dist-electron/
+dist-runtime/
+
+# ===== 内嵌运行时与杂项 =====
+services/runtime/
+hf_dl.log
+job1.json
+*.log

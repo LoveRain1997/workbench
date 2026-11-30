@@ -1,0 +1,5 @@
+[project]
+name = "h3-image-service"
+version = "0.1.0"
+description = "H3 Image Service - MiniMax H3 图片推理的独立服务（B+ Vendor Snapshot，Controller/Engine 分进程）"
+requires-python = ">=3.11"

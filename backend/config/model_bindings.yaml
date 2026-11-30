@@ -1,0 +1,5 @@
+# 模型角色绑定（系统默认层）——Model Hub §6.8
+# 优先级：单次任务覆盖 > 项目级（projects/<pid>/model_bindings.json）> 本文件
+# 迁移期权威配置仍是 llm.yaml（LLM 档案）与 generators.yaml（生图档案）——本文件只存角色→档案映射
+# profile_id 为空字符串 = 用该 adapter 的活跃档案
+roles: {}

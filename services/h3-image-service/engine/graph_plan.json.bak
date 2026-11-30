@@ -1,0 +1,606 @@
+{
+ "version": 2,
+ "workflow": "Minimax H3 Image精准Sigma文生图.json",
+ "nodes": {
+  "14": {
+   "class_type": "ResolutionSelector",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 2,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "aspect_ratio": {
+     "v": "9:16 (Portrait Widescreen)"
+    },
+    "megapixels": {
+     "v": 4
+    },
+    "multiple": {
+     "v": 32
+    }
+   },
+   "control": {}
+  },
+  "101": {
+   "class_type": "UNETLoader",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "load_unet",
+   "inputs": {
+    "unet_name": {
+     "v": "minimax_h3_image_pruned_bf16.safetensors"
+    },
+    "weight_dtype": {
+     "v": "default"
+    }
+   },
+   "control": {}
+  },
+  "102": {
+   "class_type": "CLIPLoader",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "load_clip",
+   "inputs": {
+    "clip_name": {
+     "v": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+    },
+    "type": {
+     "v": "minimax"
+    },
+    "device": {
+     "v": "default"
+    }
+   },
+   "control": {}
+  },
+  "103": {
+   "class_type": "VAELoader",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "load_vae",
+   "inputs": {
+    "vae_name": {
+     "v": "minimax_h3_image_vae_fp16.safetensors"
+    }
+   },
+   "control": {}
+  },
+  "105": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 2,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "clip": {
+     "l": [
+      102,
+      0
+     ]
+    },
+    "vae": {
+     "l": [
+      103,
+      0
+     ]
+    },
+    "prompt": {
+     "l": [
+      118,
+      0
+     ]
+    },
+    "width": {
+     "l": [
+      14,
+      0
+     ]
+    },
+    "height": {
+     "l": [
+      14,
+      1
+     ]
+    }
+   },
+   "control": {}
+  },
+  "107": {
+   "class_type": "SamplerCustomAdvanced",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 2,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "noise": {
+     "l": [
+      128,
+      0
+     ]
+    },
+    "guider": {
+     "l": [
+      127,
+      0
+     ]
+    },
+    "sampler": {
+     "l": [
+      129,
+      0
+     ]
+    },
+    "sigmas": {
+     "l": [
+      130,
+      0
+     ]
+    },
+    "latent_image": {
+     "l": [
+      105,
+      1
+     ]
+    }
+   },
+   "control": {}
+  },
+  "108": {
+   "class_type": "VAEDecode",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "decode",
+   "inputs": {
+    "samples": {
+     "l": [
+      107,
+      0
+     ]
+    },
+    "vae": {
+     "l": [
+      103,
+      0
+     ]
+    }
+   },
+   "control": {}
+  },
+  "118": {
+   "class_type": "PreviewAny",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": true,
+   "function": "main",
+   "inputs": {
+    "source": {
+     "l": [
+      124,
+      0
+     ]
+    }
+   },
+   "control": {}
+  },
+  "124": {
+   "class_type": "PrimitiveStringMultiline",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "value": {
+     "v": " \n\n 极度写实画风，东方女孩瓜子脸 一个14岁女孩跪在抛光的木质学校讲台前，身体向前压，她的皮肤如冰透般冷白 ，露出阴道\n "
+    }
+   },
+   "control": {}
+  },
+  "127": {
+   "class_type": "BasicGuider",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "model": {
+     "l": [
+      131,
+      0
+     ]
+    },
+    "conditioning": {
+     "l": [
+      105,
+      0
+     ]
+    }
+   },
+   "control": {}
+  },
+  "128": {
+   "class_type": "RandomNoise",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "noise_seed": {
+     "v": 19960422
+    }
+   },
+   "control": {
+    "noise_seed": "fixed"
+   }
+  },
+  "129": {
+   "class_type": "KSamplerSelect",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "sampler_name": {
+     "v": "euler"
+    }
+   },
+   "control": {}
+  },
+  "130": {
+   "class_type": "ManualSigmas",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "EXECUTE_NORMALIZED",
+   "inputs": {
+    "sigmas": {
+     "v": "1.0, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0.0"
+    }
+   },
+   "control": {}
+  },
+  "132": {
+   "class_type": "SaveImage",
+   "pack": "core/extras",
+   "state": "active",
+   "outputs": 1,
+   "output_node": true,
+   "function": "save_images",
+   "inputs": {
+    "filename_prefix": {
+     "v": "MiniMaxH3Image_ExactSigma_t2i"
+    },
+    "images": {
+     "l": [
+      108,
+      0
+     ]
+    }
+   },
+   "control": {}
+  },
+  "ref-1": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-2": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-3": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-4": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-5": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-6": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-7": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-8": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-9": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-10": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-11": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-12": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-13": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-14": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-15": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "ref-16": {
+   "class_type": "LoadImage",
+   "pack": "core",
+   "state": "active",
+   "outputs": 3,
+   "output_node": false,
+   "function": "load_image",
+   "inputs": {
+    "image": {
+     "v": ""
+    }
+   },
+   "control": {}
+  },
+  "131": {
+   "class_type": "LoraLoaderModelOnly",
+   "pack": "core",
+   "state": "active",
+   "outputs": 1,
+   "output_node": false,
+   "function": "load_lora_model_only",
+   "inputs": {
+    "model": {
+     "l": [
+      101,
+      0
+     ]
+    },
+    "lora_name": {
+     "v": "KOOK-Minimax-H3-image-尘星 .safetensors"
+    },
+    "strength_model": {
+     "v": 1.0
+    }
+   },
+   "control": {}
+  }
+ },
+ "lazy_switches": {},
+ "bindings": {
+  "prompt": {
+   "node": "124",
+   "field": "value",
+   "class": "PrimitiveStringMultiline"
+  },
+  "width": {
+   "node": "105",
+   "field": "width",
+   "class": "MiniMaxH3ImageConditioning"
+  },
+  "height": {
+   "node": "105",
+   "field": "height",
+   "class": "MiniMaxH3ImageConditioning"
+  },
+  "seed": {
+   "node": "128",
+   "field": "noise_seed",
+   "class": "RandomNoise"
+  },
+  "unet_name": {
+   "node": "101",
+   "field": "unet_name",
+   "class": "UNETLoader"
+  },
+  "clip_name": {
+   "node": "102",
+   "field": "clip_name",
+   "class": "CLIPLoader"
+  },
+  "vae_name": {
+   "node": "103",
+   "field": "vae_name",
+   "class": "VAELoader"
+  },
+  "save_prefix": {
+   "node": "132",
+   "field": "filename_prefix",
+   "class": "SaveImage"
+  },
+  "lora_name": {
+   "node": "131",
+   "field": "lora_name",
+   "class": "LoraLoaderModelOnly"
+  },
+  "lora_strength": {
+   "node": "131",
+   "field": "strength_model",
+   "class": "LoraLoaderModelOnly"
+  }
+ },
+ "model_files": {
+  "diffusion": "minimax_h3_image_pruned_bf16.safetensors",
+  "text_encoder": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+  "vae": "minimax_h3_image_vae_fp16.safetensors",
+  "lora": "KOOK-Minimax-H3-image-尘星 .safetensors"
+ }
+}

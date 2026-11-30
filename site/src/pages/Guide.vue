@@ -1,0 +1,478 @@
+<template>
+  <div class="guide-page" v-if="state">
+    <!-- 页头：项目名 + 模式切换 -->
+    <div class="g-head">
+      <div>
+        <h2>制作引导 <span class="dim">· {{ state.project.name }}</span></h2>
+        <div class="g-sub">一步一步来，每步做完自动进入下一步。随时可以<a class="link" @click="goPro">切换到专业模式</a>。</div>
+      </div>
+      <el-button size="small" plain @click="reopenGuide" v-if="allDone">重新走一遍引导</el-button>
+    </div>
+
+    <!-- 步骤条（只显示当前版本可见的步骤，编号动态计算） -->
+    <el-steps :active="activeIdx" align-center class="g-steps" finish-status="success" process-status="process">
+      <el-step v-for="s in visibleSteps" :key="s.key" :title="s.title"
+               :status="stepDotStatus(s)" :description="s.desc" style="cursor:pointer"
+               @click="jumpTo(s.key)" />
+    </el-steps>
+
+    <!-- 全局任务进度条（有后台任务时） -->
+    <el-card v-if="runningJob" class="g-job" shadow="never">
+      <div class="g-job-row">
+        <el-icon class="is-loading"><Loading /></el-icon>
+        <b>{{ runningJob.label || runningJob.stage || '任务' }}</b>
+        <span class="dim">{{ jobDetail }}</span>
+        <el-progress :percentage="jobPct" style="flex:1" :stroke-width="10" />
+        <el-button size="small" text type="danger" @click="cancelJob(runningJob.id)">停止</el-button>
+      </div>
+    </el-card>
+
+    <!-- ============ 每一步的卡片（只渲染当前步，一屏一主按钮） ============ -->
+    <el-card class="g-card" shadow="never">
+
+      <!-- ① 导入小说 -->
+      <template v-if="cur === 'import'">
+        <h3>第一步：导入小说</h3>
+        <template v-if="st.import.status === 'succeeded'">
+          <el-result icon="success" title="小说已导入"
+                     :sub-title="`原文 ${Math.round((st.import.chars||0)/1000)} 千字，基础分析完成`" />
+          <div style="display:flex;gap:10px">
+            <el-button type="primary" size="large" @click="next">下一步：选择生成方式</el-button>
+            <el-button size="large" plain @click="openBookImport">重新导入小说</el-button>
+          </div>
+        </template>
+        <el-empty v-else description="还没有小说原文——请先在项目总览新建项目并粘贴小说" />
+      </template>
+
+      <!-- ② 选择内容生成方式（唯一分支） -->
+      <template v-else-if="cur === 'choose_method'">
+        <h3>选择内容生成方式</h3>
+        <div class="dim" style="margin-bottom:14px">决定「谁来写大纲、角色、剧本和分镜」。后面的图片、视频和成片都由这台电脑完成。</div>
+        <div class="g-branch">
+          <!-- A：本机 AI（原生 div 卡——el-card 组件在此处渲染异常，见 2026-11-30 排查） -->
+          <div class="g-opt" :class="{ sel: branchPick === 'local' }" @click="branchPick = 'local'">
+            <div class="g-opt-t">在这台电脑上生成 <span v-if="branch.configured" class="g-oktag">AI 助手已连接</span></div>
+            <div class="dim">速度快、不用出门，但需要先连接一个 AI 助手（一次配置，之后都用它）。</div>
+            <div v-if="branchPick === 'local'" class="g-opt-foot" @click.stop>
+              <!-- 未配置 → 跳设置页连接（2026-11-30 反馈：内嵌表单体验差，配置归设置页管） -->
+              <button v-if="!branch.configured" type="button" class="g-btn g-btn-primary"
+                      @click="goSettingsForLlm">去设置页连接 AI 助手</button>
+              <button v-else type="button" class="g-btn g-btn-primary" @click="pickBranch('local')">就用这台电脑生成，下一步</button>
+            </div>
+          </div>
+          <!-- B：外部 AI -->
+          <div class="g-opt" :class="{ sel: branchPick === 'external' }" @click="branchPick = 'external'">
+            <div class="g-opt-t">交给其他 AI 写</div>
+            <div class="dim">把小说和制作说明交给任意 AI 助手（如网页版 ChatGPT / DeepSeek），先帮你写好剧本和分镜。完成后导回工作台，后面的图片、视频和成片仍由这台电脑完成。</div>
+            <div v-if="branchPick === 'external'" class="g-opt-foot" @click.stop>
+              <button v-if="!packDownloaded" type="button" class="g-btn g-btn-primary" :disabled="packBusy"
+                      @click="downloadPack">{{ packBusy ? '打包中…' : '下载制作资料包' }}</button>
+              <template v-else>
+                <div class="dim" style="margin-bottom:8px">① 把资料包发给任意 AI 助手，让它按里面的说明做完<br>② 把它给你的结果文件（.zip）拖回来：</div>
+                <input type="file" accept=".zip" style="display:none" ref="packInput" @change="onResultFileInput" />
+                <button type="button" class="g-btn g-btn-primary" :disabled="packBusy" @click="packInput?.click()">
+                  {{ packBusy ? '检查中…' : '选择结果文件' }}</button>
+              </template>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- ③ 生成剧本素材 -->
+      <template v-else-if="cur === 'content'">
+        <h3>生成剧本素材</h3>
+        <div class="dim" style="margin-bottom:12px">大纲 → 角色 → 场景美术 → 剧本 → 分镜，五份内容逐个生成，每份都自动检查。</div>
+        <div class="g-stage-list">
+          <div v-for="(v, k) in st.content.stages" :key="k" class="g-stage-row">
+            <el-icon v-if="v === 'succeeded'" color="#67c23a"><CircleCheckFilled /></el-icon>
+            <el-icon v-else-if="v === 'failed'" color="#f56c6c"><CircleCloseFilled /></el-icon>
+            <el-icon v-else class="is-loading"><Loading /></el-icon>
+            <span>{{ stageTitle(k) }}</span>
+            <el-tag size="small" :type="v === 'succeeded' ? 'success' : v === 'failed' ? 'danger' : 'info'" effect="plain">
+              {{ v === 'succeeded' ? '好了' : v === 'failed' ? '没通过，需要重试' : '等待中' }}
+            </el-tag>
+          </div>
+        </div>
+        <el-button type="primary" size="large" :disabled="!!runningJob" @click="runContent">
+          {{ st.content.status === 'partial' ? '继续生成没完成的部分' : st.content.status === 'failed' ? '重试' : '开始生成' }}
+        </el-button>
+        <span v-if="st.content.status === 'blocked'" class="dim" style="margin-left:10px">{{ st.content.reason }}</span>
+      </template>
+
+      <!-- ④ 生成角色和场景图片（可跳过） -->
+      <template v-else-if="cur === 'assets'">
+        <h3>生成角色和场景图片</h3>
+        <div class="dim" style="margin-bottom:12px">
+          缺 {{ st.assets.characters_missing }} 张角色图、{{ st.assets.scenes_missing }} 张场景图。
+          这些图是生成视频时的参考——没有它们，画面里的人物和场景可能对不上。
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <el-button type="primary" size="large" :disabled="!!runningJob" @click="runAssets">开始生成图片</el-button>
+          <el-button size="large" @click="skipAssets">跳过（画面质量会差一些）</el-button>
+        </div>
+      </template>
+
+      <!-- ⑥ 生成视频段 -->
+      <template v-else-if="cur === 'videos'">
+        <h3>生成视频</h3>
+        <div class="dim" style="margin-bottom:12px">
+          共 {{ st.videos.total }} 段。已生成 {{ st.videos.ready }} 段<template v-if="st.videos.promptMissing">，{{ st.videos.promptMissing }} 段还在准备提示词</template>。
+          一段一段排着生成，不会互相抢显卡；已完成的不会重做。
+        </div>
+        <el-button type="primary" size="large" :disabled="!!runningJob" @click="runVideos">
+          {{ st.videos.status === 'partial' ? '继续生成（已完成的自动跳过）' : '开始生成全部视频' }}
+        </el-button>
+        <span v-if="st.videos.status === 'blocked'" class="dim" style="margin-left:10px">{{ st.videos.reason }}</span>
+      </template>
+
+      <!-- ⑦ 合成并下载成片 -->
+      <template v-else-if="cur === 'final'">
+        <h3>合成成片</h3>
+        <el-table :data="st.final.episodes" size="small" style="max-width:640px">
+          <el-table-column label="集数" width="90">
+            <template #default="{ row }">第 {{ row.ep }} 集</template>
+          </el-table-column>
+          <el-table-column label="状态" width="150">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.status === 'succeeded' ? 'success' : row.status === 'ready' ? 'primary' : 'info'" effect="plain">
+                {{ row.status === 'succeeded' ? '已完成' : row.status === 'ready' ? '可以合成' : `视频 ${row.segmentsReady}/${row.segmentsTotal} 段` }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作">
+            <template #default="{ row }">
+              <el-button v-if="row.status === 'succeeded'" size="small" text type="primary" @click="playEp(row)">播放</el-button>
+              <el-button v-if="row.status === 'succeeded'" size="small" text @click="downloadEp(row)">下载</el-button>
+              <el-button v-if="row.status === 'ready'" size="small" type="primary" plain :disabled="!!runningJob" @click="composeEp(row)">合成这一集</el-button>
+              <span v-if="row.status === 'pending'" class="dim">等视频段生成完</span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div style="margin-top:14px;display:flex;gap:10px">
+          <el-button type="primary" size="large" :disabled="!!runningJob || !st.final.episodes.some(e => e.status === 'ready')"
+                     @click="composeAll">合成全部待合成集</el-button>
+          <el-button size="large" plain @click="goPro">去专业模式继续加工</el-button>
+        </div>
+      </template>
+    </el-card>
+
+    <!-- 视频播放抽屉 -->
+    <el-dialog v-model="player.show" :title="player.title" width="640px" destroy-on-close>
+      <video v-if="player.show" :src="player.url" controls autoplay style="width:100%" />
+    </el-dialog>
+
+    <!-- 重新导入小说：选 .txt（自动识别编码）或直接粘贴，保存后覆盖 book.txt -->
+    <el-dialog v-model="bookEdit.show" title="重新导入小说" width="720px" :close-on-click-modal="false">
+      <div class="dim" style="margin-bottom:10px">
+        重新选择小说文件或直接粘贴修改，保存后覆盖项目原文。
+        如果之前已经生成过大纲、剧本或视频，改动后需要重跑对应步骤。
+      </div>
+      <div class="g-book-tools">
+        <input ref="bookFileRef" type="file" accept=".txt" style="display:none" @change="onBookFilePick" />
+        <button type="button" class="g-btn" @click="bookFileRef?.click()">选择 .txt 文件导入</button>
+        <span v-if="bookEdit.fileName" class="dim">{{ bookEdit.fileName }} · {{ bookEdit.text.length.toLocaleString() }} 字</span>
+        <span v-else-if="bookEdit.text" class="dim">当前 {{ bookEdit.text.length.toLocaleString() }} 字</span>
+      </div>
+      <el-input v-model="bookEdit.text" type="textarea" :rows="16" placeholder="把小说原文粘贴到这里……" />
+      <template #footer>
+        <el-button :disabled="bookEdit.busy" @click="bookEdit.show = false">取消</el-button>
+        <el-button type="primary" :loading="bookEdit.busy" @click="saveBook">保存并覆盖</el-button>
+      </template>
+    </el-dialog>
+  </div>
+  <div v-else class="guide-loading"><el-icon class="is-loading" :size="28"><Loading /></el-icon></div>
+</template>
+
+<script setup>
+import { ref, computed, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Loading, CircleCheckFilled, CircleCloseFilled } from '@element-plus/icons-vue'
+import { api, mediaUrl, req } from '../api'
+import { projectStore } from '../store/project'
+
+const route = useRoute()
+const router = useRouter()
+const pid = computed(() => decodeURIComponent(route.params.pid || projectStore.pid || ''))
+
+const state = ref(null)
+const cur = ref('import')          // 当前展示的步骤（可手动跳转；按项目持久化，见 curStepKey）
+const branchPick = ref(null)
+const packDownloaded = ref(false)
+const packBusy = ref(false)
+const packInput = ref(null)
+let pollTimer = null
+let restoredForPid = ''            // 本次会话已为哪个 pid 恢复过步骤（防重复覆盖手动跳转）
+
+const STEP_TITLES = { import: '导入小说', choose_method: '选择生成方式', content: '生成剧本素材',
+                      assets: '生成图片', keyframes: '重点镜头', videos: '生成视频', final: '合成成片' }
+const STAGE_TITLES = { outline: '故事大纲', cast: '角色设定', art: '场景美术',
+                       script_scenes: '剧本', storyboard: '分镜' }
+const stageTitle = k => STAGE_TITLES[k] || k
+
+const st = computed(() => state.value?.steps || {})
+const branch = computed(() => state.value?.branch || {})   // branch 在 state 顶层，不在 steps
+const visibleSteps = computed(() =>
+  (state.value?.visibleSteps || []).map(k => ({ key: k, title: STEP_TITLES[k] || k })))
+const activeIdx = computed(() => visibleSteps.value.findIndex(s => s.key === cur.value))
+const allDone = computed(() => state.value?.recommendedAction === 'all_done')
+
+function stepDotStatus(s) {
+  const v = st.value[s.key]?.status
+  if (s.key === cur.value) return 'process'
+  if (v === 'succeeded') return 'success'
+  if (v === 'skipped' || v === 'retired') return 'success'
+  if (v === 'failed' || v === 'partial') return 'error'
+  return 'wait'
+}
+
+/* ---- 数据加载与轮询：有后台任务时 2s 轮询，静默时不打扰 ---- */
+/* 步骤记忆（2026-11-30 用户反馈"引导模式没记住当前步骤"）：按项目存 localStorage
+ * ——手动跳转即写入；重进引导页恢复上次所在步骤；没存过的项目回退 recommendedNext。 */
+function curStepKey() { return `wb_guide_step_${pid.value || '_'}` }
+watch(cur, v => { try { localStorage.setItem(curStepKey(), v) } catch { /* 隐私模式忽略 */ } })
+
+function restoreStep(recommended) {
+  if (restoredForPid === pid.value) return          // 已恢复过：不覆盖用户当前所在步骤
+  restoredForPid = pid.value
+  let saved = null
+  try { saved = localStorage.getItem(curStepKey()) } catch { /* 忽略 */ }
+  cur.value = saved || recommended || 'import'
+}
+
+async function load(keepStep = true) {
+  try {
+    const s = await api.guideState(pid.value)
+    state.value = s
+    projectStore.pid = pid.value
+    if (!keepStep || restoredForPid !== pid.value) restoreStep(s.recommendedNext)
+    if (s.branch.chosen) branchPick.value = s.branch.chosen
+    schedulePoll()
+  } catch (e) {
+    ElMessage.error(e.message || '加载引导状态失败')
+  }
+}
+function schedulePoll() {
+  clearTimeout(pollTimer)
+  const busy = (state.value?.activeJobs || []).length > 0
+  pollTimer = setTimeout(load, busy ? 2000 : 8000)
+}
+onMounted(load)
+onBeforeUnmount(() => clearTimeout(pollTimer))
+watch(pid, () => { if (pid.value) load(false) })
+
+/* ---- 任务进度 ---- */
+const runningJob = computed(() => (state.value?.activeJobs || [])[0] || null)
+const jobPct = computed(() => {
+  const p = runningJob.value?.progress
+  if (!p || !p.total) return runningJob.value ? 5 : 0
+  return Math.round(((p.done || 0) / p.total) * 100)
+})
+const jobDetail = computed(() => {
+  const p = runningJob.value?.progress
+  if (!p) return ''
+  return [p.detail, p.total ? `（${p.done || 0}/${p.total}）` : ''].filter(Boolean).join(' ')
+})
+async function cancelJob(id) {
+  try { await req(`/api/jobs/${id}/cancel`, { method: 'POST' }); ElMessage.info('已请求停止') }
+  catch (e) { ElMessage.error(e.message || '停止失败') }
+}
+
+/* ---- 步骤跳转：只能去已到达的步 ---- */
+function jumpTo(key) {
+  const order = state.value.visibleSteps
+  const target = order.indexOf(key), current = order.indexOf(cur.value)
+  if (target <= current) cur.value = key
+}
+function next() {
+  // 推进到系统推荐的下一步（当前步已完成后 recommendedNext 即指向下一步）
+  cur.value = state.value?.recommendedNext || cur.value
+  load()
+}
+
+/* ---- ② 分支选择 ---- */
+async function pickBranch(mode) {
+  await api.guideBranch(pid.value, mode)
+  ElMessage.success(mode === 'local' ? '好，就在这台电脑上生成' : '好，交给其他 AI 写')
+  await load()
+  cur.value = state.value?.recommendedNext || 'content'
+}
+
+/* ---- ② A：未连接 AI 助手 → 跳设置页（配置归设置页管，回来后自动识别） ---- */
+function goSettingsForLlm() {
+  router.push('/settings?back=guide')
+}
+
+/* ---- ② B：外部 AI 资料包 ---- */
+async function downloadPack() {
+  packBusy.value = true
+  try {
+    const { blob, filename } = await api.exportSkillpack(pid.value)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.style.display = 'none'
+    document.body.appendChild(a)          // Electron file:// 下必须挂到 DOM，click 才触发下载
+    a.click()
+    // 不能立刻 revoke：blob 还没被读取完就撤销会导致 Electron 静默失败（浏览器表面上"没反应"）
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url) }, 3000)
+    packDownloaded.value = true
+    ElMessage.success('资料包已下载——把它发给任意 AI 助手')
+  } catch (e) { ElMessage.error(e.hint || e.message || '导出失败') }
+  finally { packBusy.value = false }
+}
+async function onResultFileInput(ev) {
+  const file = ev.target?.files?.[0]
+  ev.target.value = ''                    // 允许重复选择同一文件
+  if (!file) return
+  packBusy.value = true
+  try {
+    const r = await api.importSkillpack(pid.value, file)
+    if (r.ok) {
+      ElMessage.success('结果包检查通过，剧本素材已就位')
+      await load()
+      cur.value = state.value?.recommendedNext || 'content'
+    } else {
+      ElMessage.error('结果包有问题——请看流水线页的详细提示，或让 AI 修复后再导一次')
+      load()
+    }
+  } catch (e) { ElMessage.error(e.hint || e.message || '导入失败：确认拿到的是 .zip 结果文件') }
+  finally { packBusy.value = false }
+}
+
+/* ---- ③ 内容生成：全链 job（自动续跑缺失阶段） ---- */
+async function runContent() {
+  await api.startJob({ kind: 'pipeline', project: pid.value, params: {} })
+  ElMessage.success('已开始——可以关掉页面，回来接着看进度')
+  load()
+}
+
+/* ---- ④ 图片 / ⑥ 视频：适配层动作 ---- */
+async function runAssets() {
+  const r = await api.guideGenerateAssets(pid.value)
+  ElMessage.success(r.message || '已开始生成图片')
+  load()
+}
+async function skipAssets() {
+  await api.guideSkip(pid.value, 'assets', true, 'user_skipped')
+  ElMessage.info('已跳过——需要时可在资料库补生成')
+  load()
+}
+async function runVideos() {
+  const r = await api.guideGenerateVideos(pid.value)
+  if (r.message) { ElMessage.success(r.message); load(); return }
+  ElMessage.success('已开始生成视频——一段一段来，可以关掉页面')
+  load()
+}
+
+/* ---- ⑦ 合成 ---- */
+async function composeEp(row) {
+  await api.startJob({ kind: 'compose', project: pid.value, params: { ep: row.ep } })
+  ElMessage.success(`第 ${row.ep} 集开始合成`)
+  load()
+}
+async function composeAll() {
+  for (const row of st.value.final.episodes.filter(e => e.status === 'ready')) {
+    await api.startJob({ kind: 'compose', project: pid.value, params: { ep: row.ep } })
+  }
+  ElMessage.success('已开始逐集合成')
+  load()
+}
+const player = reactive({ show: false, title: '', url: '' })
+function playEp(row) {
+  player.title = `第 ${row.ep} 集成片`
+  player.url = mediaUrl(pid.value, row.file)
+  player.show = true
+}function downloadEp(row) {
+  const a = document.createElement('a')
+  a.href = mediaUrl(pid.value, row.file)
+  a.download = row.file
+  a.click()
+}
+
+/* ---- ① 重新导入小说：选 .txt（编码自动识别）或粘贴 → 覆写 book.txt ---- */
+const bookEdit = reactive({ show: false, busy: false, text: '', fileName: '' })
+const bookFileRef = ref(null)
+async function openBookImport() {
+  try {
+    const r = await api.guideBookGet(pid.value)
+    bookEdit.text = r.text || ''
+    bookEdit.fileName = ''
+    bookEdit.show = true
+  } catch (e) { ElMessage.error(e.message || '读取小说失败') }
+}
+async function onBookFilePick(ev) {
+  const f = ev.target?.files?.[0]
+  ev.target.value = ''                    // 允许重复选择同一文件
+  if (!f) return
+  const buf = await f.arrayBuffer()
+  let text = new TextDecoder('utf-8').decode(buf)
+  if (text.includes('\uFFFD')) {          // utf-8 解不动 → 按 GBK 系再试
+    try { text = new TextDecoder('gb18030').decode(buf) } catch { /* 保持原结果 */ }
+  }
+  bookEdit.text = text
+  bookEdit.fileName = f.name
+}
+async function saveBook() {
+  if (!bookEdit.text.trim()) { ElMessage.warning('小说原文不能是空的'); return }
+  bookEdit.busy = true
+  try {
+    await api.guideBookSave(pid.value, bookEdit.text)
+    ElMessage.success('小说已重新导入（如已生成过大纲/剧本，建议重跑生成）')
+    bookEdit.show = false
+    load()
+  } catch (e) {
+    ElMessage.error(e.message || '保存失败')
+  } finally { bookEdit.busy = false }
+}
+
+/* ---- 模式切换 ---- */
+function goPro() {
+  localStorage.setItem('wb_mode', 'pro')
+  router.push(`/pipeline/${encodeURIComponent(pid.value)}`)
+}
+async function reopenGuide() {
+  await api.guideReset(pid.value)
+  localStorage.removeItem('wb_mode_guide_done')
+  cur.value = 'import'
+  load(false)
+}
+</script>
+
+<style scoped>
+.guide-page { max-width: 920px; margin: 0 auto; }
+.g-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+.g-head h2 { margin: 0 0 4px; }
+.g-sub { color: var(--el-text-color-secondary); font-size: 13px; }
+.link { color: var(--el-color-primary); cursor: pointer; margin: 0 2px; }
+.g-steps { margin: 18px 0 20px; }
+.g-job { margin-bottom: 14px; }
+.g-job-row { display: flex; gap: 10px; align-items: center; }
+.g-card { min-height: 340px; }
+.g-card h3 { margin: 0 0 8px; }
+.g-branch { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.g-opt { cursor: pointer; border: 1px solid var(--el-border-color-light); border-radius: 8px;
+         padding: 14px 16px; background: var(--el-bg-color); transition: border-color .15s, box-shadow .15s; }
+.g-opt:hover { border-color: var(--el-color-primary-light-5); box-shadow: var(--el-box-shadow-light); }
+.g-opt.sel { outline: 2px solid var(--el-color-primary); outline-offset: -1px; }
+.g-oktag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 4px;
+           font-size: 12px; color: var(--el-color-success);
+           background: var(--el-color-success-light-9); border: 1px solid var(--el-color-success-light-7); }
+.g-opt-t { font-weight: 600; margin-bottom: 6px; }
+.g-opt-foot { margin-top: 14px; }
+.g-btn { height: 32px; padding: 0 14px; border-radius: 6px; font-size: 13px; cursor: pointer;
+         border: 1px solid var(--el-border-color); background: var(--el-bg-color);
+         color: var(--el-text-color-primary); }
+.g-btn:disabled { opacity: .5; cursor: not-allowed; }
+.g-btn-primary { background: var(--el-color-primary); border-color: var(--el-color-primary);
+                 color: #fff; }
+.g-btn-primary:hover:not(:disabled) { opacity: .88; }
+.g-stage-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 16px; max-width: 420px; }
+.g-book-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.g-stage-row { display: flex; gap: 10px; align-items: center; }
+.g-stage-row .el-tag { margin-left: auto; }
+.guide-loading { display: flex; justify-content: center; padding: 120px 0; }
+.dim { color: var(--el-text-color-secondary); font-size: 13px; }
+@media (max-width: 768px) { .g-branch { grid-template-columns: 1fr; } }
+</style>

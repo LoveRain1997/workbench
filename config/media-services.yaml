@@ -1,0 +1,37 @@
+# Workbench 媒体服务接入配置（P4：服务是唯一执行路径，旧进程内 ComfyUI/MOSS 路径已删）。
+# mode = vendor（真实模型推理）| fixture（固定产物，零 GPU——机制测试用）。
+# 服务进程由 media_service_supervisor 按需拉起（imgqueue / h3video worker 生成前 ensure）。
+media_services:
+  image:
+    base_url: "http://127.0.0.1:8121"
+    mode: vendor
+    # 自包含 runtime（2026-11-28 从 MOSS全能王复制到 services/runtime/python，68019 文件
+    # / 5.06GB / torch 2.12.1+cu130 CUDA 可用）：vendor 模式需要 torch 环境——backend venv
+    # 是无 torch 的轻量环境，服务进程必须用自带解释器启动。相对路径按工作台根解析
+    # （自包含可打包：整个 workbench 目录拷走即可用）。
+    python: "services/runtime/python/python.exe"
+    # 目标模型家族 plan（engine/ 下冻结图 JSON，顶层 profile 键声明目标模型档案）：
+    # graph_plan.json = MiniMax H3 Image（h3_image 档案）| graph_plan_moss.json = MOSS（generic）
+    plan: graph_plan.json
+    # H3 档案 ratio→尺寸的目标面积（MP）。官方调优区 4（2048²）；默认 1 = 速度优先。
+    megapixels: 1
+  video:
+    base_url: "http://127.0.0.1:8122"
+    mode: vendor
+    python: "services/runtime/python/python.exe"
+  model_assets:
+    # 默认模型根 = 项目内 models/（ComfyUI 子目录结构，跟着包走）。
+    # 设置页「模型设置」可改；设置页保存后会覆盖这里的值。
+    root: "models"
+    # 仅用于设置页显示「一键链接旧模型仓」提示，不影响默认路径；分发到别的机器不存在即自动隐藏。
+    legacy_root: "E:/Users/Administrator/Documents/ComfyUI/models"
+  input_root: "input"
+  gpu:
+    # 空闲自动卸载（秒）：模型常驻超过该时长自动释放显存，下次生成自动重载。0=关闭
+    idle_unload_s: 300
+    lease_file: "backend/work/.gpu_lease"
+    lease_timeout_s: 3600
+  # 预留：MiniMax 官方 API 兜底路线（无 GPU 时可切；留空 = 不启用，本地双服务为准）
+  minimax_api:
+    api_base: ""
+    api_key: ""

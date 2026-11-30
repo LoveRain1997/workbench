@@ -1,0 +1,18 @@
+# workbench 专用模型路径配置：只挂桌面版模型仓，不挂 custom_nodes
+# （Documents/ComfyUI 是纯模型仓，模型在 models/ 子目录下；插件随主安装 custom_nodes 自动加载）
+# 注意：ComfyUI OSS 版解析器对每个键做「文件夹名→子路径」注册，base_path 不会自动挂载，必须显式枚举
+workbench_models:
+  is_default: "true"
+  base_path: E:/Users/Administrator/Documents/ComfyUI
+  checkpoints: models/checkpoints
+  diffusion_models: models/diffusion_models
+  unet: models/unet
+  clip: models/clip
+  text_encoders: models/text_encoders
+  clip_vision: models/clip_vision
+  vae: models/vae
+  loras: models/loras
+  upscale_models: models/upscale_models
+  embeddings: models/embeddings
+  controlnet: models/controlnet
+  sam: models/sams

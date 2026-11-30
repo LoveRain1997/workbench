@@ -1,0 +1,7 @@
+active_id: moss_local
+providers:
+- id: moss_local
+  preset: moss_local
+  name: MOSS（本机 ComfyUI 引擎直调）
+  base: 512
+  prompt_style: h3   # 提示词模板：h3=复杂格式（现状）/ sd25=白话+时间轴简单模式（占位）

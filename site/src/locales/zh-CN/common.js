@@ -1,0 +1,41 @@
+/* 全局通用文案（跨页面共享：按钮 / 状态 / 提示词）
+ * 命名：common.<语义键>。页面专属文案放各自命名空间（projects.* queue.* ...）。 */
+export default {
+  actions: {
+    save: '保存',
+    cancel: '取消',
+    delete: '删除',
+    retry: '重试',
+    confirm: '确认',
+    close: '关闭',
+    copy: '复制',
+    copyDetail: '复制详情',
+    refresh: '刷新',
+    more: '更多',
+    stop: '停止',
+    regenerate: '重新生成',
+    expand: '展开',
+    collapse: '收起',
+    upload: '上传',
+    test: '测试',
+    retest: '重测',
+  },
+  states: {
+    done: '已完成',
+    pending: '未开始',
+    running: '进行中',
+    error: '执行失败',
+    queueing: '排队中',
+    loading: '加载中…',
+    notStarted: '未开始',
+  },
+  refs: {
+    cited: '被 {n} 个镜头引用',
+    citedRerun: '被 {total} 个镜头引用 · {n} 个已过期',
+    citedReview: '被 {total} 个镜头引用 · {n} 个待复核',
+    rerun: '{n} 项已过期',
+    review: '{n} 项待复核',
+    infoOnly: '{n} 项仅提示',
+    usedBy: '被哪些镜头用到',
+  },
+}

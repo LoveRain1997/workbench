@@ -1,0 +1,15 @@
+# H3 Image Service 配置（实施文档 §12.2）。环境变量覆盖：MEDIA_SERVICE_PORT /
+# MEDIA_DATA_DIR / MEDIA_MODELS_ROOT / MEDIA_VRAM_PROFILE / MEDIA_EXECUTION_MODE
+service: image
+server: {host: "127.0.0.1", port: 8121}
+execution: {mode: fixture}        # fixture | comfy_vendor（comfy_vendor 在 P2 落地）
+runtime:
+  vram_profile: auto              # auto | 8g | 12g | 16g_plus
+  lazy_load: true
+  keep_model_loaded: false
+  unload_after_idle_seconds: 300
+models:
+  name: moss_local                # pruned/int4_int8_convrot/int8HQ 权重族（§5.4）
+storage: {data_dir: "data"}       # 任务 / 产物 / 日志；gitignored
+logging: {level: "INFO"}
+vendor: {root: "vendor", source_revision: null}   # P2 填 vendor-manifest 的 revision

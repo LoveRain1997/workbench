@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+data/
+.pytest_cache/
+engine_execute.json
+engine_import.log
+engine_status.json
+import_check.json
+patches/
+data/diag_h3.log
+data/smoke_h3_http.log

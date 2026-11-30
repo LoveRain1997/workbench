@@ -1,0 +1,44 @@
+{
+  "width": 1536,
+  "height": 2048,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "single",
+    "caption": "A spring cultural poster on warm ivory paper. A large expressive dark-green handwritten Chinese headline, one delicate botanical illustration and a quiet supporting line. Distinct typography hierarchy, spacious margins, visible paper texture."
+  },
+  "items": [
+    {
+      "label": "text",
+      "caption": "Large energetic Chinese brush lettering with varied stroke widths, dark green ink and generous spacing.",
+      "text": "春日来信",
+      "bbox": [
+        120,
+        100,
+        1416,
+        470
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "A translucent pale-green vase holding a few loosely branching blossoms, rendered in watercolor with delicate pigment edges.",
+      "bbox": [
+        260,
+        600,
+        1250,
+        1550
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small clearly readable Chinese sans-serif lettering, centered on two lines.",
+      "text": "让一束花\n唤醒平凡日常",
+      "bbox": [
+        220,
+        1700,
+        1316,
+        1910
+      ]
+    }
+  ]
+}

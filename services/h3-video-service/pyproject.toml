@@ -1,0 +1,5 @@
+[project]
+name = "h3-image-service"
+version = "0.1.0"
+description = "H3 Video Service - MiniMax H3 视频(FL2VA/Ref2VA+原生音轨)推理的独立服务（B+ Vendor Snapshot，Controller/Engine 分进程）"
+requires-python = ">=3.11"

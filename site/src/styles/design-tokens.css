@@ -1,0 +1,234 @@
+/*
+ * UI Design System — Dark Workbench Theme
+ * Version: 1.0
+ * Import once at application entry. Keep all shared design values here.
+ * Component styles must consume --ds-* tokens instead of repeating literals.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Typography */
+  --ds-font-sans: Inter, "SF Pro Text", "Segoe UI", "PingFang SC",
+    "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --ds-font-mono: "JetBrains Mono", "SFMono-Regular", Consolas,
+    "Liberation Mono", monospace;
+
+  --ds-font-size-2xs: 0.6875rem; /* 11px */
+  --ds-font-size-xs: 0.75rem;    /* 12px */
+  --ds-font-size-sm: 0.8125rem;  /* 13px */
+  --ds-font-size-md: 0.875rem;   /* 14px */
+  --ds-font-size-lg: 1rem;       /* 16px */
+  --ds-font-size-xl: 1.125rem;  /* 18px */
+  --ds-font-size-2xl: 1.25rem;  /* 20px */
+  --ds-font-size-3xl: 1.5rem;   /* 24px */
+  --ds-font-size-4xl: 1.75rem;  /* 28px */
+
+  --ds-font-weight-regular: 400;
+  --ds-font-weight-medium: 500;
+  --ds-font-weight-semibold: 600;
+  --ds-font-weight-bold: 700;
+
+  --ds-line-height-tight: 1.3;
+  --ds-line-height-normal: 1.5;
+  --ds-line-height-compact: 1.4;
+  --ds-line-height-code: 1.55;
+
+  /* Surfaces */
+  --ds-color-bg-app: #0b1020;
+  --ds-color-bg-panel: #111a2e;
+  --ds-color-bg-raised: #172238;
+  --ds-color-bg-overlay: #1c2942;
+  --ds-color-bg-hover: #202f49;
+  --ds-color-bg-selected: rgb(232 121 183 / 12%);
+  --ds-color-bg-input: #0e1729;
+
+  /* Text */
+  --ds-color-text-primary: #f4f6fb;
+  --ds-color-text-secondary: #b4c0d2;
+  --ds-color-text-muted: #8996aa;
+  --ds-color-text-disabled: #647187;
+
+  /* Borders */
+  --ds-color-border-subtle: #28364f;
+  --ds-color-border-strong: #3a4a65;
+
+  /* Brand — pink is reserved for primary actions and active focus */
+  --ds-color-brand: #e879b7;
+  --ds-color-brand-hover: #f08ac4;
+  --ds-color-brand-pressed: #d65e9f;
+  --ds-color-brand-soft: rgb(232 121 183 / 14%);
+  --ds-color-on-brand: #0b1020;
+
+  /* Semantic status colors */
+  --ds-color-success: #48c9a0;
+  --ds-color-warning: #e8b75b;
+  --ds-color-danger: #f0747c;
+  --ds-color-info: #6ea8e8;
+
+  --ds-color-success-soft: rgb(72 201 160 / 12%);
+  --ds-color-warning-soft: rgb(232 183 91 / 12%);
+  --ds-color-danger-soft: rgb(240 116 124 / 12%);
+  --ds-color-info-soft: rgb(110 168 232 / 12%);
+
+  --ds-color-scrim: rgb(3 8 18 / 72%);
+
+  /* Spacing — 4px base */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+  --ds-space-10: 40px;
+  --ds-space-12: 48px;
+  --ds-space-16: 64px;
+
+  /* Radius */
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-radius-xl: 16px;
+  --ds-radius-pill: 999px;
+
+  /* Component sizes */
+  --ds-control-height-sm: 32px;
+  --ds-control-height-md: 36px;
+  --ds-control-height-lg: 40px;
+  --ds-table-row-height: 44px;
+  --ds-topbar-height: 56px;
+  --ds-sidebar-width: 240px;
+  --ds-sidebar-width-collapsed: 64px;
+  --ds-inspector-width: 340px;
+  --ds-timeline-height: 176px;
+
+  /* Elevation */
+  --ds-shadow-panel: 0 8px 24px rgb(0 0 0 / 16%);
+  --ds-shadow-overlay: 0 16px 48px rgb(0 0 0 / 36%);
+
+  /* Focus */
+  --ds-focus-width: 2px;
+  --ds-focus-offset: 2px;
+  --ds-focus-color: var(--ds-color-brand);
+
+  /* Motion */
+  --ds-motion-fast: 140ms;
+  --ds-motion-normal: 180ms;
+  --ds-motion-panel: 220ms;
+  --ds-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layering */
+  --ds-z-base: 0;
+  --ds-z-sticky: 10;
+  --ds-z-dropdown: 20;
+  --ds-z-popover: 30;
+  --ds-z-overlay: 40;
+  --ds-z-modal: 50;
+  --ds-z-toast: 60;
+
+  /* Comfortable density defaults */
+  --ds-page-padding: 24px;
+  --ds-panel-padding: 16px;
+  --ds-section-gap: 24px;
+}
+
+html {
+  color-scheme: dark;
+  font-family: var(--ds-font-sans);
+  font-size: 14px;
+  line-height: var(--ds-line-height-normal);
+  background: var(--ds-color-bg-app);
+  color: var(--ds-color-text-primary);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--ds-color-bg-app);
+  color: var(--ds-color-text-primary);
+  font-family: var(--ds-font-sans);
+  font-size: var(--ds-font-size-md);
+  font-weight: var(--ds-font-weight-regular);
+  line-height: var(--ds-line-height-normal);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+code,
+pre,
+kbd,
+samp,
+.ds-mono {
+  font-family: var(--ds-font-mono);
+  font-variant-ligatures: none;
+}
+
+.ds-tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--ds-focus-width) solid var(--ds-focus-color);
+  outline-offset: var(--ds-focus-offset);
+}
+
+::selection {
+  color: var(--ds-color-text-primary);
+  background: rgb(232 121 183 / 28%);
+}
+
+/* Semantic status treatments. Always pair color with text or an icon. */
+.ds-status--success {
+  color: var(--ds-color-success);
+  background: var(--ds-color-success-soft);
+}
+
+.ds-status--warning {
+  color: var(--ds-color-warning);
+  background: var(--ds-color-warning-soft);
+}
+
+.ds-status--danger {
+  color: var(--ds-color-danger);
+  background: var(--ds-color-danger-soft);
+}
+
+.ds-status--info {
+  color: var(--ds-color-info);
+  background: var(--ds-color-info-soft);
+}
+
+.ds-focus-ring:focus-visible {
+  outline: var(--ds-focus-width) solid var(--ds-focus-color);
+  outline-offset: var(--ds-focus-offset);
+}
+
+@media (max-width: 1279px) {
+  :root {
+    --ds-page-padding: 16px;
+    --ds-inspector-width: 320px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ds-motion-fast: 1ms;
+    --ds-motion-normal: 1ms;
+    --ds-motion-panel: 1ms;
+  }
+}

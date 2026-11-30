@@ -1,0 +1,10 @@
+{
+ "service": "h3-video-service",
+ "version": "0.46.4",
+ "files": {
+  "comfyui_version.py": "bfcbc8bcc18fc4e131ffa1849f52dcf9025ec7dcf334cb625d7810e64fdecfed",
+  "comfy/cli_args.py": "ab61b1abac2e5b1d0fee3dbc7c6494a6597f47c5c21a17ea1dce02a230bce35a",
+  "comfy/model_patcher.py": "288431504275a0820911dd914c747bc3fb39f7e520e0ffd3f83e62ff88cf30c3",
+  "comfy/memory_management.py": "ed17a02da1a39e78c01fe5fc089578b389b862b653115f07acdbe6da7d1329c8"
+ }
+}

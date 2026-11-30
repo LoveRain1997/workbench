@@ -1,0 +1,120 @@
+{
+ "version": "storyboard-rules-v1",
+ "planner_prompt_version": "rule-planner-v1",
+ "comment": [
+  "Storyboard Rule Planning 的规则目录（设计规格：固定核心 + 目录描述 + LLM 选择 + 程序完整注入）。",
+  "file 键与 registry.json 的 decl.rules 完全一致（skill: 前缀同义），读取复用 runner.read_rules_text。",
+  "fixed：每次必载，模型不可取消。catalog：给 LLM 看描述做语义选择，程序读全文注入。",
+  "未列入本目录的 decl.rules 文件（script-pass.md 属写剧本阶段、sources.md 属纯出处参考）不会被注入。",
+  "tier_files：三档合一的视觉文件按 H2 章节切片，只注入项目档位对应章节 + 公共章节（不摘要、不改写原文）。"
+ ],
+ "default_tier": "3dcg",
+ "fixed": [
+  "skill:novel-storyboard/references/storyboard-pass.md",
+  "skill:novel-storyboard/references/shot-writing.md",
+  "skill:novel-storyboard/references/frame.md",
+  "director-assistant/quality-gate.md",
+  "director-assistant/continuity-ledger.md",
+  "director-assistant/camera-controls.md",
+  "director-assistant/film-grammar.md",
+  "director-assistant/rhythm-camera.md"
+ ],
+ "catalog": [
+  {
+   "id": "acting.performance",
+   "file": "director-assistant/acting-performance.md",
+   "description": "人物表演与微肌肉控制：每镜 3-4 个细腻演进节拍、微表情、边说边落泪、呼吸变化、零用力过猛法则。适用于有面部特写或情绪转折的镜头。",
+   "category": "performance",
+   "triggers": ["emotional_closeup", "crying", "suppressed_emotion", "acting_beats"]
+  },
+  {
+   "id": "acting.dialogue",
+   "file": "director-assistant/scene-acting.md",
+   "description": "文戏编排：听者反应、接话四节奏、行动动词、地位与重音、分档语速时间预算。多人对白/对峙/争执文戏镜必用。",
+   "category": "performance",
+   "depends_on": ["acting.performance"],
+   "triggers": ["dialogue", "confrontation", "multi_person", "argument"]
+  },
+  {
+   "id": "acting.library",
+   "file": "director-assistant/acting-library.md",
+   "description": "表演候选索引与动作链：可选表演动作清单与身体动作链的动力来源/传递/收势。适用于打斗、舞蹈、肢体冲突或需要挑选具体表演动作的镜头。",
+   "category": "performance",
+   "triggers": ["action_chain", "fight", "dance", "physical_conflict"]
+  },
+  {
+   "id": "scene.playbooks",
+   "file": "director-assistant/scene-playbooks.md",
+   "description": "按需场景策略：对话/打斗/追逐/挽留等场景类型的成熟拍法模板与接触审计。命中对应场景类型时选。",
+   "category": "scene",
+   "depends_on": ["acting.dialogue"],
+   "triggers": ["fight_scene", "chase", "farewell", "talk_scene"]
+  },
+  {
+   "id": "aesthetics.direction",
+   "file": "director-assistant/art-direction.md",
+   "description": "审美设计与返修依据：画面审美取向与返修判定标准。需要特殊视觉审美或对画面风格有明确要求时选。",
+   "category": "aesthetics",
+   "triggers": ["style_sensitive", "beauty_shot"]
+  },
+  {
+   "id": "aesthetics.examples",
+   "file": "director-assistant/aesthetic-examples.md",
+   "description": "审美正反例：初版文字对照（好/坏画面描述实例）。容易出 AI 味或构图雷区的镜头选。",
+   "category": "aesthetics",
+   "depends_on": ["aesthetics.direction"],
+   "triggers": ["ai_artifact_risk", "composition_risk"]
+  },
+  {
+   "id": "vfx.design",
+   "file": "director-assistant/vfx-design.md",
+   "description": "特效设计：电影物质感与 3A 可读性——主形/传播/环境作用/余波的因果写法。镜头涉及爆炸、火焰、能量、烟雾、粒子、魔法等视觉效果时必选。",
+   "category": "vfx",
+   "triggers": ["explosion", "fire", "energy", "smoke", "magic", "particle"]
+  },
+  {
+   "id": "vfx.families",
+   "file": "director-assistant/vfx-families.md",
+   "description": "特效分类策略：按效果族选写法。",
+   "category": "vfx",
+   "depends_on": ["vfx.design"],
+   "triggers": ["explosion", "fire", "energy", "smoke", "magic"]
+  },
+  {
+   "id": "vfx.sources",
+   "file": "director-assistant/vfx-sources.md",
+   "description": "特效升级：依据、转译与适用范围。",
+   "category": "vfx",
+   "depends_on": ["vfx.design"],
+   "triggers": ["complex_vfx", "vfx_upgrade"]
+  },
+  {
+   "id": "visual.cg_look",
+   "file": "director-assistant/cg-look.md",
+   "description": "角色视觉档位约束（三档合一文件，程序按项目档位切片注入对应章节）。视觉档位由程序强制，模型选择与否不影响注入。",
+   "category": "visual",
+   "triggers": ["always_available"]
+  },
+  {
+   "id": "visual.look_vocab",
+   "file": "director-assistant/look-vocabulary.md",
+   "description": "视觉档位质感词库（三档合一文件，程序按项目档位切片注入对应章节）。视觉档位由程序强制。",
+   "category": "visual",
+   "triggers": ["always_available"]
+  }
+ ],
+ "tier_files": {
+  "director-assistant/cg-look.md": {
+   "3dcg": ["## 一、"],
+   "toon_shaded": ["## 二、"],
+   "live_action": ["## 三、"],
+   "_common": ["## 执行方法", "## 特效与角色"]
+  },
+  "director-assistant/look-vocabulary.md": {
+   "3dcg": ["## 一、"],
+   "toon_shaded": ["## 二、"],
+   "live_action": ["## 三、"],
+   "_common": []
+  }
+ }
+}
