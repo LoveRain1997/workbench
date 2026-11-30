@@ -70,6 +70,7 @@ def _blank(kind: str) -> dict:
 def default_settings() -> dict:
     return {
         "model_assets_root": "models",
+        "extra_roots": [],          # 多目录模型仓（2026-11-30）：主仓之外合并检索的目录
         "input_root": "input",
         "image": {"plan": "graph_plan.json", "per_plan": {}},
         "video": {"plan": "graph_plan.json", "per_plan": {}},
@@ -106,6 +107,43 @@ def load() -> dict:
             old = {k: v for k, v in sec.items() if k in FALLBACK[kind] or k == "plan"}
             old.pop("plan", None)
             out[kind]["per_plan"][plan] = old
+    # 多目录自动识别（2026-11-30 用户定案「自动识就填进去」）：media-services.yaml
+    # 的 legacy_root 若真实存在且与主仓不同源（junction 链接也算已覆盖），自动并入
+    # extra_roots——用户不再需要手工填旧仓路径。
+    legacy = str((((_read_yaml() or {}).get("media_services") or {})
+                  .get("model_assets") or {}).get("legacy_root") or "")
+    if legacy:
+        lp = Path(legacy)
+        main = resolve_dir(out["model_assets_root"])
+        covered = _root_covered(lp, main)
+        if lp.is_dir() and not covered and str(lp) not in [str(x) for x in out.get("extra_roots") or []]:
+            out.setdefault("extra_roots", []).append(str(lp))
+    return out
+
+
+def _root_covered(candidate: Path, main: Path) -> bool:
+    """candidate 是否已被主仓覆盖（同盘路径或 junction 已链回）。"""
+    try:
+        if candidate.resolve() == main.resolve():
+            return True
+        if main.is_dir():
+            for sub in COMFY_FOLDERS:
+                link = main / sub
+                if link.exists() and link.resolve() == (candidate / sub).resolve():
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def model_roots(data: dict | None = None) -> list[Path]:
+    """主仓 + 附加仓（存在且去重的绝对路径，检索顺序 = 列表顺序，主仓优先）。"""
+    data = data or load()
+    out = [resolve_dir(data["model_assets_root"])]
+    for x in data.get("extra_roots") or []:
+        p = Path(str(x))
+        if p.is_absolute() and p.is_dir() and p not in out:
+            out.append(p)
     return out
 
 
@@ -259,31 +297,39 @@ def link_from(source: str, root: str | None = None) -> dict:
 
 
 def list_files(root: str | None = None) -> dict[str, list[str]]:
-    base = resolve_dir(root or load()["model_assets_root"])
+    """全部模型根合并列出（2026-11-30 多目录定案）：主根优先，同名文件去重——
+    设置页展示的就是「合并后的全集」，等价于 ComfyUI extra_model_paths 多仓。"""
+    data = load()
+    roots = [resolve_dir(root or data["model_assets_root"])] +         [r for r in model_roots(data)[1:]]
     out: dict[str, list[str]] = {}
-    if not base.is_dir():
-        return out
-    for d in sorted(p for p in base.iterdir() if p.is_dir()):
-        files = sorted(f.name for f in d.iterdir()
-                       if f.is_file() and f.name.lower().endswith(MODEL_EXTS))
-        if files:
-            out[d.name] = files
+    for base in roots:
+        if not base.is_dir():
+            continue
+        for d in sorted(p for p in base.iterdir() if p.is_dir()):
+            files = sorted(f.name for f in d.iterdir()
+                           if f.is_file() and f.name.lower().endswith(MODEL_EXTS))
+            merged = set(out.get(d.name) or []) | set(files)
+            if merged:
+                out[d.name] = sorted(merged)
     return out
 
 
 def _file_exists(base: Path, name: str) -> bool:
+    """模型文件在任一模型根（主根/附加根）里都算在位。"""
     if not name:
         return False
-    if base.is_dir():
-        for folder in base.iterdir():
-            if folder.is_dir() and (folder / name).is_file():
-                return True
+    for root in model_roots():
+        if root.is_dir():
+            for folder in root.iterdir():
+                if folder.is_dir() and (folder / name).is_file():
+                    return True
     return False
 
 
 def check_models(data: dict | None = None) -> dict:
     data = data or load()
-    base = resolve_dir(data["model_assets_root"])
+    roots = model_roots(data)
+    base = roots[0] if roots else resolve_dir(data["model_assets_root"])
     missing = []
     for kind in ("image", "video"):
         cur = active(kind, data)
@@ -298,38 +344,21 @@ def check_models(data: dict | None = None) -> dict:
                 if name and not _file_exists(base, str(name)):
                     missing.append(f"video.lora[{i}]: {name}")
     return {"root": str(base), "root_exists": base.is_dir(), "missing": missing,
-            "ok": not missing}
+            "roots": [str(r) for r in roots], "ok": not missing}
 
 
 def view() -> dict:
     data = load()
     files = list_files(data["model_assets_root"])
-    suggested = ""
-    legacy = WORKBENCH_ROOT / "config" / "media-services.yaml"
-    if legacy.is_file():
-        try:
-            d = yaml.safe_load(legacy.read_text(encoding="utf-8")) or {}
-            assets = (d.get("media_services") or {}).get("model_assets") or {}
-            old = str(assets.get("legacy_root") or assets.get("root") or "")
-            oldp = Path(old)
-            root = resolve_dir(data["model_assets_root"])
-            if oldp.is_dir() and oldp.resolve() != root.resolve():
-                linked = any((root / f).is_symlink() and (root / f).resolve() == (oldp / f).resolve()
-                             for f in COMFY_FOLDERS if (root / f).exists())
-                if not linked:
-                    suggested = str(oldp)
-        except (OSError, yaml.YAMLError):
-            pass
-
     out = {
         "model_assets_root": data["model_assets_root"],
+        "extra_roots": [str(x) for x in (data.get("extra_roots") or [])],
         "input_root": data["input_root"],
         "root_abs": str(resolve_dir(data["model_assets_root"])),
         "input_abs": str(resolve_dir(data["input_root"])),
         "plans": {"image": list_plans("image"), "video": list_plans("video")},
         "files": files,
         "check": check_models(data),
-        "suggested_source": suggested,
     }
     for kind in ("image", "video"):
         plans = out["plans"][kind]
@@ -406,6 +435,21 @@ def save(payload: dict) -> dict:
     for k in ("model_assets_root", "input_root"):
         if payload.get(k):
             data[k] = str(payload[k]).strip()
+    # 多目录模型仓（2026-11-30）：额外根目录列表（绝对路径，主仓之外的合并检索）
+    if "extra_roots" in payload:
+        extra = payload.get("extra_roots") or []
+        if isinstance(extra, list):
+            main = resolve_dir(data["model_assets_root"])
+            seen, cleaned = set(), []
+            for x in extra:
+                xp = Path(str(x).strip())
+                if not str(x).strip() or not xp.is_absolute() or not xp.is_dir():
+                    continue
+                if xp in seen or xp.resolve() == main.resolve():
+                    continue
+                seen.add(xp)
+                cleaned.append(str(xp))
+            data["extra_roots"] = cleaned
     for kind in ("image", "video"):
         sec = payload.get(kind) or {}
         if not isinstance(sec, dict):

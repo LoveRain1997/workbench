@@ -97,8 +97,11 @@ class EngineState(EngineKernel):
         self.model_state = "loading"
         from engine.inference import WorkflowVideoEngine
 
+        _extra = [Path(x) for x in os.environ.get("MEDIA_MODELS_EXTRA_ROOTS", "").split(os.pathsep)
+                  if x.strip()]
         self.provider = WorkflowVideoEngine(
             models_root=self.models_root, files=files,
+            extra_roots=_extra or None,
             artifacts_dir=SERVICE_ROOT / "data" / "artifacts",
             keep_loaded=self.keep_loaded,
             plan_path=plan_path,

@@ -43,7 +43,8 @@ def _install_prompt_server_mock() -> None:
 
 
 def _wire_folder_paths(models_root: Path | None, artifacts_dir: Path,
-                       temp_dir: Path, input_dir: Path | None) -> None:
+                       temp_dir: Path, input_dir: Path | None,
+                       extra_roots=None) -> None:
     import folder_paths as fp
 
     fp.set_output_directory(str(artifacts_dir))
@@ -63,14 +64,29 @@ def _wire_folder_paths(models_root: Path | None, artifacts_dir: Path,
             fp.models_dir = str(models_root)                # 节点直接拼 models_dir 的兜底
         except AttributeError:
             pass
+    # 多目录模型仓（2026-11-30 用户定案）：附加根逐子目录注册（is_default=False，
+    # 检索顺序在主根之后——同名文件主根优先），实现「主仓 + 外部旧仓」合并可见。
+    for root in (extra_roots or []):
+        p = Path(root)
+        if not p.is_dir():
+            continue
+        for sub in sorted(os.listdir(p)):
+            sp = p / sub
+            if sp.is_dir():
+                try:
+                    fp.add_model_folder_path(sub, str(sp), is_default=False)
+                except Exception as exc:                    # noqa: BLE001
+                    log.warning("add_model_folder_path %s: %s", sp, exc)
 
 
 class WorkflowRuntime:
     """一次性自举（vendor 路径 → mock → folder_paths → 官方节点注册）。"""
 
     def __init__(self, *, models_root: Path | None, artifacts_dir: Path,
-                 temp_dir: Path | None = None, input_dir: Path | None = None):
+                 temp_dir: Path | None = None, input_dir: Path | None = None,
+                 extra_roots=None):
         self.models_root = models_root
+        self.extra_roots = [Path(x) for x in (extra_roots or [])]
         self.artifacts_dir = artifacts_dir
         self.temp_dir = temp_dir or SERVICE_ROOT / "data" / "temp"
         self.input_dir = input_dir
@@ -149,7 +165,7 @@ class WorkflowRuntime:
         except Exception as exc:                        # noqa: BLE001
             log.warning("DynamicVRAM init: %s", exc)
         _wire_folder_paths(self.models_root, self.artifacts_dir,
-                           self.temp_dir, self.input_dir)
+                           self.temp_dir, self.input_dir, self.extra_roots)
 
         import nodes as core
 

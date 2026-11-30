@@ -159,11 +159,57 @@
       </el-dialog>
     </el-card>
 
+    <!-- ============ 生成引擎模式（2026-11-30：内嵌双服务 / ComfyUI API 直连） ============ -->
+    <el-card shadow="never" class="sec-card" style="margin-top:14px" v-loading="!engineCfg">
+      <template #header>
+        <span>生成引擎</span>
+        <span class="dim" style="margin-left:8px;font-size:12px">默认内嵌双服务零配置；也可把编译好的工作流交给自己的 ComfyUI 跑</span>
+      </template>
+      <el-radio-group v-model="engineCfg.mode">
+        <el-radio value="managed">内嵌双服务（默认 · 本地自动拉起）</el-radio>
+        <el-radio value="comfyapi">ComfyUI API 模式（用我自己的 ComfyUI 执行）</el-radio>
+      </el-radio-group>
+      <div v-if="engineCfg.mode === 'comfyapi'" style="margin-top:12px">
+        <el-input v-model="engineCfg.base_url" placeholder="http://127.0.0.1:8188" style="max-width:360px">
+          <template #prepend>ComfyUI 地址</template>
+        </el-input>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+          <el-button size="small" type="primary" plain @click="engineCheck">自检（节点/模型核对）</el-button>
+          <el-button size="small" plain @click="dlWorkflow('image')">导出生图工作流</el-button>
+          <el-button size="small" plain @click="dlWorkflow('video')">导出视频工作流</el-button>
+        </div>
+        <div v-if="checkResult" style="margin-top:10px;font-size:12px">
+          <el-alert v-if="checkResult.ok" type="success" :closable="false">
+            <template #title>自检通过——ComfyUI {{ checkResult.comfy_version }} 已具备两类工作流的全部节点</template>
+          </el-alert>
+          <el-alert v-else type="warning" :closable="false">
+            <template #title>自检发现问题</template>
+            <div v-if="checkResult.image && !checkResult.image.ok" style="margin:4px 0">
+              生图缺节点：{{ (checkResult.image.missing_classes || []).join(', ') || '—' }}
+              <span v-if="(checkResult.image.model_notes || []).length">；{{ checkResult.image.model_notes.join('；') }}</span>
+            </div>
+            <div v-if="checkResult.video && !checkResult.video.ok" style="margin:4px 0">
+              视频缺节点：{{ (checkResult.video.missing_classes || []).join(', ') || '—' }}
+              <span v-if="(checkResult.video.model_notes || []).length">；{{ checkResult.video.model_notes.join('；') }}</span>
+            </div>
+            <div class="dim" style="margin-top:4px">生图节点 ComfyUI 0.46+ 内置即有；视频的 VHS_VideoCombine 需装 VideoHelperSuite 插件；模型放目标 ComfyUI 的 models 对应目录</div>
+          </el-alert>
+        </div>
+        <div class="dim" style="margin-top:10px;font-size:12px">
+          工作流文件也可手动导入：下载后拖进 ComfyUI 即可查看/微调/手动运行；API 模式下项目会把每次生成自动提交到该 ComfyUI 并取回结果（重启出图/视频服务后生效）。
+        </div>
+        <el-alert type="info" :closable="false" style="margin-top:10px">
+          <template #title>ComfyUI API 模式下，模型放在目标 ComfyUI 的 models 目录里管理——本页的「模型设置」不参与生成，无需配置</template>
+        </el-alert>
+      </div>
+    </el-card>
+
+
     <!-- ============ 区块 2：模型设置（项目内 models/ + 工作流模型/LoRA） ============ -->
-    <el-card shadow="never" class="sec-card" v-loading="!modelCfg">
+    <el-card shadow="never" class="sec-card" v-loading="!modelCfg" v-if="!engineCfg || engineCfg.mode === 'managed'">
       <template #header>
         <div class="sec-head">
-          <span class="wb-heading">② 模型设置（出图 / 视频）</span>
+          <span class="wb-heading">③ 模型设置（出图 / 视频 · 仅内嵌模式需要）</span>
           <el-tag v-if="modelCfg?.check?.ok" type="success" size="small">模型齐全</el-tag>
           <el-tag v-else-if="modelCfg" type="warning" size="small">缺 {{ modelCfg.check.missing.length }} 个模型</el-tag>
           <span class="foot-gap"></span>
@@ -190,9 +236,18 @@
                   placeholder="input（相对项目目录）" />
         <el-button size="small" plain @click="chooseDir('input_root')">选择</el-button>
       </div>
-      <div v-if="modelCfg?.suggested_source" class="model-migrate">
-        <span class="dim-note">检测到旧的外部模型仓：{{ modelCfg.suggested_source }}</span>
-        <el-button size="small" plain :loading="modelBusy" @click="linkModels">一键链接（不复制文件）</el-button>
+      <div class="model-row">
+        <span class="model-k">额外模型目录</span>
+        <div style="flex:1">
+          <div v-for="(x, i) in modelForm.extra_roots" :key="i" style="display:flex;gap:6px;margin-bottom:6px">
+            <el-input v-model="modelForm.extra_roots[i]" size="small" placeholder="绝对路径（如旧 ComfyUI 的 models 目录）——与主仓合并检索" />
+            <el-button size="small" plain type="danger" @click="modelForm.extra_roots.splice(i, 1)">移除</el-button>
+          </div>
+          <el-button size="small" text type="primary" @click="modelForm.extra_roots.push('')">+ 添加额外模型目录</el-button>
+        </div>
+      </div>
+      <div class="dim" style="font-size:12px;margin:4px 0 0 96px">
+        模型全集 = 主仓 + 额外目录合并显示（同名文件主仓优先）——等价 ComfyUI 的 extra_model_paths 多仓
       </div>
       <el-alert v-if="modelCfg && !modelCfg.check.ok" type="warning" :closable="false" show-icon class="model-missing">
         <template #title>以下模型文件在模型根目录里没找到，生成时会失败：</template>
@@ -276,48 +331,6 @@
       </div>
       <div class="dim" style="margin-top:10px;font-size:12px">
         点击通知跳转调度中心对应项目 · 同一条事件只弹一次（页面在线走前端、关闭走后端，自动去重）
-      </div>
-    </el-card>
-
-    <!-- ============ 生成引擎模式（2026-11-30：内嵌双服务 / ComfyUI API 直连） ============ -->
-    <el-card shadow="never" class="sec-card" style="margin-top:14px" v-loading="!engineCfg">
-      <template #header>
-        <span>生成引擎</span>
-        <span class="dim" style="margin-left:8px;font-size:12px">默认内嵌双服务零配置；也可把编译好的工作流交给自己的 ComfyUI 跑</span>
-      </template>
-      <el-radio-group v-model="engineCfg.mode">
-        <el-radio value="managed">内嵌双服务（默认 · 本地自动拉起）</el-radio>
-        <el-radio value="comfyapi">ComfyUI API 模式（用我自己的 ComfyUI 执行）</el-radio>
-      </el-radio-group>
-      <div v-if="engineCfg.mode === 'comfyapi'" style="margin-top:12px">
-        <el-input v-model="engineCfg.base_url" placeholder="http://127.0.0.1:8188" style="max-width:360px">
-          <template #prepend>ComfyUI 地址</template>
-        </el-input>
-        <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
-          <el-button size="small" type="primary" plain @click="engineCheck">自检（节点/模型核对）</el-button>
-          <el-button size="small" plain @click="dlWorkflow('image')">导出生图工作流</el-button>
-          <el-button size="small" plain @click="dlWorkflow('video')">导出视频工作流</el-button>
-        </div>
-        <div v-if="checkResult" style="margin-top:10px;font-size:12px">
-          <el-alert v-if="checkResult.ok" type="success" :closable="false">
-            <template #title>自检通过——ComfyUI {{ checkResult.comfy_version }} 已具备两类工作流的全部节点</template>
-          </el-alert>
-          <el-alert v-else type="warning" :closable="false">
-            <template #title>自检发现问题</template>
-            <div v-if="checkResult.image && !checkResult.image.ok" style="margin:4px 0">
-              生图缺节点：{{ (checkResult.image.missing_classes || []).join(', ') || '—' }}
-              <span v-if="(checkResult.image.model_notes || []).length">；{{ checkResult.image.model_notes.join('；') }}</span>
-            </div>
-            <div v-if="checkResult.video && !checkResult.video.ok" style="margin:4px 0">
-              视频缺节点：{{ (checkResult.video.missing_classes || []).join(', ') || '—' }}
-              <span v-if="(checkResult.video.model_notes || []).length">；{{ checkResult.video.model_notes.join('；') }}</span>
-            </div>
-            <div class="dim" style="margin-top:4px">生图节点 ComfyUI 0.46+ 内置即有；视频的 VHS_VideoCombine 需装 VideoHelperSuite 插件；模型放目标 ComfyUI 的 models 对应目录</div>
-          </el-alert>
-        </div>
-        <div class="dim" style="margin-top:10px;font-size:12px">
-          工作流文件也可手动导入：下载后拖进 ComfyUI 即可查看/微调/手动运行；API 模式下项目会把每次生成自动提交到该 ComfyUI 并取回结果（重启出图/视频服务后生效）。
-        </div>
       </div>
     </el-card>
 
@@ -622,7 +635,7 @@ async function saveNew() {
 /* ---- 模型设置（2026-11-30）：项目内 models/ + 工作流模型 / LoRA ---- */
 const modelCfg = ref(null)
 const modelForm = reactive({
-  model_assets_root: 'models', input_root: 'input',
+  model_assets_root: 'models', input_root: 'input', extra_roots: [],
   image: { plan: 'graph_plan.json', diffusion: '', text_encoder: '', vae: '', lora: '', lora_strength: 1 },
   video: { plan: 'graph_plan.json', diffusion: '', text_encoder: '', vae: '', audio_vae: '',
            loras: [{ name: '', strength: 0.3 }, { name: '', strength: 0.75 }, { name: '', strength: 0.55 }] },
@@ -651,10 +664,10 @@ async function loadModels() {
     // 后端只回传当前生效的一套（当前工作流），不再需要 per_plan 联动
     Object.assign(modelForm, {
       model_assets_root: r.model_assets_root, input_root: r.input_root,
+      extra_roots: [...(r.extra_roots || [])],
       image: { ...r.image },
       video: { ...r.video, loras: (r.video.loras || []).map(x => ({ ...x })) },
     })
-    linkSource.value = r.suggested_source || ''
   } catch (e) { notifyError(e, '模型设置加载失败') }
 }
 async function saveModels() {

@@ -100,8 +100,11 @@ class EngineState(EngineKernel):
         self.model_state = "loading"
         from engine.inference import WorkflowImageEngine
 
+        _extra = [Path(x) for x in os.environ.get("MEDIA_MODELS_EXTRA_ROOTS", "").split(os.pathsep)
+                  if x.strip()]
         self.provider = WorkflowImageEngine(
             models_root=self.models_root, files=files,
+            extra_roots=_extra or None,
             artifacts_dir=SERVICE_ROOT / "data" / "artifacts",
             keep_loaded=self.keep_loaded, plan_path=plan_path,
             input_dir=Path(self.input_root) if self.input_root else None)

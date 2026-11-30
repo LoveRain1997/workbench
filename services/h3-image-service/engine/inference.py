@@ -58,8 +58,10 @@ class WorkflowImageEngine:
 
     def __init__(self, *, models_root: Path | None, artifacts_dir: Path,
                  files: dict | None = None, keep_loaded: bool = True,
-                 plan_path: Path | None = None, input_dir: Path | None = None):
+                 plan_path: Path | None = None, input_dir: Path | None = None,
+                 extra_roots=None):
         self.models_root = Path(models_root) if models_root else None
+        self.extra_roots = [Path(x) for x in (extra_roots or [])]
         self.artifacts_dir = Path(artifacts_dir)
         self.files = files or {}
         self.keep_loaded = keep_loaded
@@ -85,7 +87,8 @@ class WorkflowImageEngine:
             self.runtime = WorkflowRuntime(
                 models_root=self.models_root,
                 artifacts_dir=self.artifacts_dir,
-                input_dir=self.input_dir)
+                input_dir=self.input_dir,
+                extra_roots=self.extra_roots)
             ex = Executor(self.runtime, self.plan_path)
             self.bindings = ex.plan.get("bindings") or {}
             if not self.bindings:

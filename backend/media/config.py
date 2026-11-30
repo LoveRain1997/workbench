@@ -29,6 +29,8 @@ class MediaServicesConfig:
     image_plan: str = "graph_plan.json"
     image_megapixels: float = 1.0
     minimax_api: dict = field(default_factory=dict)
+    # 2026-11-30 多目录模型仓：主仓之外的合并检索根（engine folder_paths 附加注册）
+    extra_roots: list = field(default_factory=list)
     # 2026-11-28 服务级解释器（vendor 模式需要 torch 环境——backend venv 是无 torch 的
     # 轻量环境，服务必须用自带 runtime 启动）。相对路径按 WORKBENCH_ROOT 解析（自包含可打包）。
     image_python: str = ""
@@ -111,6 +113,7 @@ def load_media_config(path: Path | None = None) -> MediaServicesConfig:
             cfg = replace(cfg,
                           model_assets_root=str(ms.resolve_dir(m["model_assets_root"])),
                           input_root=str(ms.resolve_dir(m["input_root"])),
+                          extra_roots=[str(r) for r in ms.model_roots(m)[1:]],
                           image_plan=m["image"].get("plan") or cfg.image_plan)
     except Exception as e:                                  # noqa: BLE001
         import logging

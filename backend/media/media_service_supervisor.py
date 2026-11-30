@@ -89,6 +89,14 @@ class MediaServiceSupervisor:
             pass
         if self.megapixels:
             env["MEDIA_IMAGE_MEGAPIXELS"] = str(self.megapixels)
+        # 多目录模型仓（2026-11-30）：附加根经 env 传给引擎（folder_paths 附加注册）
+        try:
+            from media.config import load_media_config as _lmc
+            _extras = [str(r) for r in (_lmc().extra_roots or [])]
+            if _extras:
+                env["MEDIA_MODELS_EXTRA_ROOTS"] = os.pathsep.join(_extras)
+        except Exception:                                  # noqa: BLE001
+            pass
         env["MEDIA_IDLE_UNLOAD_S"] = str(getattr(_cfg_for_env(), "idle_unload_s", 300))
         # 双向恢复（2026-11-28）：不再用 Job Object kill-on-close（优雅重启会误杀
         # 已装载模型的服务）。改为心跳看门狗（kernel._orphan_watchdog_loop）：
