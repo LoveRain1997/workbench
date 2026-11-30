@@ -140,9 +140,8 @@ def test_engine_execute_simulate_with_refs(tmp_path):
 
 
 def test_engine_plan_profile_declaration():
-    """plan JSON 顶层 profile 键 = 档案唯一权威源（graph_plan=h3_image / moss=generic）。"""
-    for plan_file, expected in (("graph_plan.json", "h3_image"),
-                                ("graph_plan_moss.json", "generic")):
+    """plan JSON 顶层 profile 键 = 档案唯一权威源（2026-11-30 定案：仅保留 MiniMax H3 档案）。"""
+    for plan_file, expected in (("graph_plan.json", "h3_image"),):
         data = json.loads((SVC / "engine" / plan_file).read_text(encoding="utf-8"))
         assert data.get("profile") == expected
         assert get_profile(data.get("profile")).name == expected

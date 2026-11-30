@@ -318,8 +318,15 @@ _HINT = {
 }
 
 
-def import_result_zip(pid: str, zip_path: Path) -> dict:
-    """导入结果包：依赖序逐阶段「跳过已存在 / 复验落盘缺失」，错误结构化输出。"""
+def import_result_zip(pid: str, zip_path: Path, coherent: bool = False) -> dict:
+    """导入结果包：依赖序逐阶段「跳过已存在 / 复验落盘缺失」，错误结构化输出。
+
+    coherent=False（默认）：本地已有契约是权威（永不覆盖）；包内上游与本地不同时，
+    下游包内阶段做**一致性拦截**（CONSISTENCY_MISMATCH）——因为质量门若拿本地旧
+    大纲对账包内新脚本，会产生「爽点类型对不上 / 角色编号对不上」的假违规
+    （2026-11-30 替罪羊包实测：门混用了本地 16:03 旧 outline + 包内新 script）。
+    coherent=True（整套替换）：包内是一套自洽生成，本地同名契约先快照留档
+    （history/）再覆盖；跨阶段对账一律用包内自洽集。"""
     if not zipfile.is_zipfile(zip_path):
         raise wb_errors.WorkbenchError("FILE", "不是有效的 zip 结果包")
     root = Path(PROJECTS_DIR) / pid
@@ -328,9 +335,19 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
         raise wb_errors.WorkbenchError("FILE", "项目缺 book.txt——skillpack 结果包导入要求项目已有小说原文")
     applied, skipped, errors = [], [], []
     written: list[str] = []
+    divergent: list[str] = []            # 本地权威 ≠ 包内内容的阶段（coherent 决策依据）
     _failed_stages: list[str] = []
     with zipfile.ZipFile(zip_path) as zf:
         names = set(zf.namelist())
+        # 包内候选预提取（临时目录）：跨阶段对账（script↔outline 等）一律优先用
+        # 包内自洽集——混用本地旧版会产生假违规（2026-11-30 替罪羊包实测）
+        _pkg_tmp = tempfile.mkdtemp(prefix="wb-skillpack-pkg-")
+        pkg_cand: dict[str, Path] = {}
+        for _s, _fn, _ in STAGES:
+            if f"out/{_fn}" in names:
+                _p = Path(_pkg_tmp) / _fn
+                _p.write_bytes(zf.read(f"out/{_fn}"))
+                pkg_cand[_s] = _p
         # 依赖序处理；上游阶段失败后，有依赖的下游不再复验（依赖缺失会连坐——明确指向失败上游）
         for stage, fname, deps in STAGES:
             key = f"out/{fname}"
@@ -346,9 +363,11 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                 _failed_stages.append(stage)
                 continue
             # 本地权威数据保护：契约已存在且非空 → 跳过（永不覆盖）。
+            # coherent=True（用户确认整套替换）时不走本分支——包内版本过门后
+            # 覆盖本地，旧版先快照留档 history/。
             # P1 修复（2026-11-29 测试报告）：跳过前对包内内容做轻量结构预检——
             # 坏 JSON/缺字段照样报错，坏包不再误报成功；本地数据不动、不连坐下游。
-            if _contract_filled(_contract_path(root, stage)):
+            if _contract_filled(_contract_path(root, stage)) and not coherent:
                 try:
                     obj = json.loads(zf.read(key).decode("utf-8"))
                 except Exception as e:                    # noqa: BLE001
@@ -374,6 +393,15 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                     continue
                 skipped.append({"stage": stage,
                                 "reason": "本地契约已存在（不覆盖）；包内结构已校验，内容未导入"})
+                # 分歧登记：包内版本 ≠ 本地权威 → 下游包内阶段需一致性拦截
+                # （否则 script↔outline 跨阶段对账混用两代数据，产生假违规/脏混搭）
+                try:
+                    _local = json.loads(_contract_path(root, stage).read_text(encoding="utf-8"))
+                    if json.dumps(_local, sort_keys=True, ensure_ascii=False) != \
+                            json.dumps(obj, sort_keys=True, ensure_ascii=False):
+                        divergent.append(stage)
+                except Exception:                         # noqa: BLE001
+                    divergent.append(stage)
                 applied.append(stage)                     # 供下游门依赖解析（本地就是权威）
                 continue
             # 结构预检：JSON 合法 + 最外层必备字段（指名道姓的错误）
@@ -400,12 +428,15 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                                "hint": _HINT[stage]})
                 _failed_stages.append(stage)
                 continue
-            # 本地质量门复验（信任但验证）：临时候选文件，不改项目
+            # 本地质量门复验（信任但验证）：临时候选文件，不改项目。
+            # 依赖对账优先用包内候选（包内是一套自洽生成）——本地旧版只作兜底。
             with tempfile.TemporaryDirectory(prefix="wb-skillpack-") as td:
                 cand = Path(td) / fname
                 cand.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
                 try:
-                    violations = _gate(root, stage, cand, {s: _contract_path(root, s) for s in applied})
+                    violations = _gate(root, stage, cand,
+                                       {s: (pkg_cand.get(s) or _contract_path(root, s))
+                                        for s in applied})
                 except wb_errors.WorkbenchError as e:
                     errors.append({"stage": stage, "code": "GATE_ENV",
                                    "message": e.detail or str(e), "violations": [], "hint": e.hint or ""})
@@ -415,6 +446,21 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                 errors.append({"stage": stage, "code": "GATE_FAIL",
                                "message": f"质量门未过（{len(violations)} 条违规）",
                                "violations": violations[:30], "hint": _HINT[stage]})
+                _failed_stages.append(stage)
+                continue
+            # 一致性拦截（非 coherent 模式）：本阶段要落盘，但它的上游在本地是权威
+            # 且与包内版本不同——落盘会造成「包内 script × 本地旧 outline」的脏混搭
+            # （下游生成引用的角色/爽点对不上本地大纲）。诚实拦截并给两条出路。
+            _div_deps = [d for d in deps if d in divergent]
+            if _div_deps:
+                errors.append({
+                    "stage": stage, "code": "CONSISTENCY_MISMATCH",
+                    "message": f"包内 {stage} 基于包内 {_div_deps}，与本地权威版本不一致"
+                               f"（本地 {_div_deps} 未覆盖）——整套混用会让下游生成对不上",
+                    "violations": [f"包内 {_d} 与本地 {_d} 是两代不同的生成" for _d in _div_deps],
+                    "hint": "两条路任选：① 整套替换——确认后旧版自动留档 history/ 再导入本包"
+                            "（引导页会弹确认）；② 让 AI 以本地当前 outline/cast 为准重做 "
+                            f"{stage} 后重新打包"})
                 _failed_stages.append(stage)
                 continue
             # 出生设定权威对账（2026-11-29，对齐本地流程逻辑联动）：本地流水线每阶段
@@ -438,10 +484,14 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                         continue
             # 过门落盘（原子写；新建文件无需历史留档——history 只留「覆盖前」版本）
             dst = _contract_path(root, stage)
+            if dst.is_file():                             # coherent 整套替换：旧版先留档
+                from pipeline.history import snapshot_before_save
+                snapshot_before_save(root, dst)
             tmp = dst.with_suffix(".tmp")
             tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(dst)
             applied.append(stage)
             written.append(stage)
+    shutil.rmtree(_pkg_tmp, ignore_errors=True)
     return {"ok": not errors, "applied": applied, "skipped": skipped, "errors": errors,
             "written": written}

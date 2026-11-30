@@ -197,7 +197,7 @@
 <script setup>
 import { ref, computed, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, CircleCheckFilled, CircleCloseFilled } from '@element-plus/icons-vue'
 import { api, mediaUrl, req } from '../api'
 import { projectStore } from '../store/project'
@@ -352,7 +352,17 @@ async function onResultFileInput(ev) {
   packBusy.value = true
   packErrors.value = []
   try {
-    const r = await api.importSkillpack(pid.value, file)
+    let r = await api.importSkillpack(pid.value, file)
+    // 一致性分歧：包内是一套自洽生成、本地已有早期版本 → 问用户是否整套替换
+    if (!r.ok && (r.errors || []).some(e => e.code === 'CONSISTENCY_MISMATCH')) {
+      try {
+        await ElMessageBox.confirm(
+          '本地已有早期结果，包内是一套更新的完整生成（各阶段互相配套）。' +
+          '整套替换会用包内版本覆盖本地同名契约，旧版自动留档到 history/ 可随时还原。',
+          '检测到两代结果', { confirmButtonText: '整套替换', cancelButtonText: '保持本地', type: 'warning' })
+        r = await api.importSkillpack(pid.value, file, true)
+      } catch { /* 用户选择保持本地：错误面板已展示明细 */ }
+    }
     if (r.ok) {
       ElMessage.success('结果包检查通过，剧本素材已就位')
       packErrors.value = []

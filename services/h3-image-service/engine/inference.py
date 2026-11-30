@@ -52,8 +52,6 @@ class WorkflowImageEngine:
 
     - ``graph_plan.json``（H3 MiniMax 精准Sigma：6 步蒸馏 + 官方精确 sigma；
       DiT 40GB，需大 RAM 窗口）
-    - ``graph_plan_moss.json``（MOSS 图像家族：KSampler 25 步 er_sde + 
-      SkipLayerGuidance；DiT 10.2GB + TE 9.7GB，RAM/VRAM 亲和）
     """
 
     def __init__(self, *, models_root: Path | None, artifacts_dir: Path,

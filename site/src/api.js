@@ -623,9 +623,10 @@ export const api = {
     const filename = m ? decodeURIComponent(m[1]) : `${pid}-skillpack.zip`
     return { blob, filename }
   },
-  importSkillpack: (pid, file) => {
+  importSkillpack: (pid, file, coherent = false) => {
     const fd = new FormData()
     fd.append('pack_file', file)
-    return req(`/api/skillpack/${encodeURIComponent(pid)}/import`, { method: 'POST', body: fd })
+    const q = coherent ? '?coherent=true' : ''
+    return req(`/api/skillpack/${encodeURIComponent(pid)}/import${q}`, { method: 'POST', body: fd })
   },
 }

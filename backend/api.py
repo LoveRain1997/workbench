@@ -4274,10 +4274,13 @@ def export_skillpack(pid: str):
 
 
 @app.post("/api/skillpack/{pid}/import")
-async def import_skillpack(pid: str, pack_file: UploadFile = File(...)):
+async def import_skillpack(pid: str, pack_file: UploadFile = File(...),
+                           coherent: bool = False):
     """导入 skillpack 结果包（out/*.json）：依赖序逐阶段——本地已有契约跳过（永不覆盖）；
     缺失阶段先结构预检再本地质量门复验，过门落盘；失败输出结构化错误清单
-    （stage/code/violations/hint）供云端 AI 修复后重交。"""
+    （stage/code/violations/hint）供云端 AI 修复后重交。
+    coherent=true：整套替换——包内是一套自洽生成，本地同名契约先快照留档 history/ 再覆盖
+    （前端在 CONSISTENCY_MISMATCH 分歧确认后带此参重试）。"""
     pid = _check_pid(pid)
     root = PROJECTS_DIR / pid
     if not root.is_dir():
@@ -4287,7 +4290,7 @@ async def import_skillpack(pid: str, pack_file: UploadFile = File(...)):
     tmp.write_bytes(await pack_file.read())
     try:
         from pipeline import skillpack
-        return skillpack.import_result_zip(pid, tmp)
+        return skillpack.import_result_zip(pid, tmp, coherent=coherent)
     except wb_errors.WorkbenchError as e:
         raise HTTPException(e.status, {"code": e.code, "hint": e.hint, "detail": e.detail}) from e
     except Exception as e:  # noqa: BLE001
