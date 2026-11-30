@@ -3,6 +3,8 @@ input_root: input
 image:
   plan: graph_plan.json
   per_plan: {}
+  # megapixels 不写 = 引擎按本机显存自动选档（8GB→1MP / 12GB→2MP / 16GB→4MP / 24GB+→8MP）；
+  # 显式写值则覆盖自动档（如 megapixels: 8）
 video:
   plan: graph_plan.json
   per_plan: {}

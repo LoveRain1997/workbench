@@ -68,9 +68,13 @@ def _seg_scene_id(root: Path, seg: dict) -> str | None:
     """段 → 美术场景 id（art.json scenes[].id 命名空间）。
 
     宫格化契约（2026-11-30）：storyboard 段只写 sceneIndex（场次序），不写 sceneId——
-    sceneId 由读取侧按剧本场序回填：script.episodes[ep].scenes[sceneIndex].sceneId
+    sceneId 由读取侧按剧本场序回填：script.episodes[ep].scenes[sceneIndex-1].sceneId
     是唯一权威映射（script sceneId 合法重复，但场次序唯一）。ep 从段 id（E01-xx）解析。
-    """
+
+    **sceneIndex 是 1 起的场次序**（2026-11-30 实证：skill 官方示例渡口 seg0 内容=栈桥
+    雾景=S02=ep1.scenes[0]，其 sceneIndex=1；替罪羊导入包 ep1 只有 1 场而段 sceneIndex=1
+    ——0 基映射越界返回 None、1 基恰好命中）。此前按 0 基实现属错位 bug（饭点全部
+    场景参考错一位），本修复同时纠正本地流水线与导入包两条来源。"""
     sid = seg.get("sceneId")
     if sid:
         return str(sid)
@@ -89,7 +93,8 @@ def _seg_scene_id(root: Path, seg: dict) -> str | None:
     try:
         eps = _read(sp).get("episodes") or []
         scenes = (eps[ep - 1].get("scenes") if 0 < ep <= len(eps) else []) or []
-        sid = (scenes[idx] or {}).get("sceneId") if 0 <= idx < len(scenes) else None
+        pos = idx - 1                                   # 1 起场次序 → 0 基列表位
+        sid = (scenes[pos] or {}).get("sceneId") if 0 <= pos < len(scenes) else None
         return str(sid) if sid else None
     except Exception:  # noqa: BLE001 —— 剧本缺失/损坏不阻断，只是无场景参考
         return None

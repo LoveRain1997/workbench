@@ -250,9 +250,53 @@ def get_profile(name: str | None) -> ImageModelProfile:
     raise ValueError(f"未知图片模型档案：{name!r}（可选：{'/'.join(_PROFILES)}）")
 
 
-def default_megapixels() -> float:
-    """服务进程 megapixels 档位（env MEDIA_IMAGE_MEGAPIXELS；默认 1MP 速度优先）。"""
+def detect_vram_gb() -> float | None:
+    """本机最大独显显存（GB）；无 NVIDIA 卡/检测失败返回 None。
+
+    torch 优先（引擎运行时必有），nvidia-smi 兜底（backend venv 无 torch 也能测）。"""
+    try:                                                     # noqa: SIM105
+        import torch
+        if torch.cuda.is_available():
+            return max(torch.cuda.get_device_properties(i).total_memory / (1024 ** 3)
+                       for i in range(torch.cuda.device_count()))
+    except Exception:                                        # noqa: BLE001
+        pass
     try:
-        return float(os.environ.get("MEDIA_IMAGE_MEGAPIXELS") or DEFAULT_MEGAPIXELS)
-    except ValueError:
+        import subprocess
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, timeout=6)
+        vals = [float(x) / 1024 for x in out.stdout.decode(errors="ignore").split() if x.strip().isdigit()]
+        return max(vals) if vals else None
+    except Exception:                                        # noqa: BLE001
+        return None
+
+
+def vram_default_megapixels() -> float:
+    """按显存选默认 MP 档（2026-11-30 社区共识 + 批量出图场景权衡）。
+
+    H3 Image 有效区间 4MP-20MP、低分辨率表现不佳；但批量链路（资产图/宫格）
+    单张时长随像素线性涨，16MP 只适合单张精修：
+      >=24GB → 8MP（进阶档） / >=16GB → 4MP（日常甜点） / >=12GB → 2MP / 其余 1MP
+    显式配置（yaml megapixels / 请求级 megapixels / env）优先级更高。"""
+    gb = detect_vram_gb()
+    if gb is None:
         return DEFAULT_MEGAPIXELS
+    if gb >= 23.5:
+        return 8
+    if gb >= 15.5:
+        return 4
+    if gb >= 11.5:
+        return 2
+    return 1
+
+
+def default_megapixels() -> float:
+    """服务进程 megapixels 档位：env 显式值 > 本机显存自动档 > 1MP 兜底。"""
+    raw = os.environ.get("MEDIA_IMAGE_MEGAPIXELS")
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return vram_default_megapixels()

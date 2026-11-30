@@ -493,13 +493,28 @@ def _infer_series(book_text: str) -> tuple[int, int]:
     return 30, 3
 
 
+def _vram_mp() -> float:
+    """显存自适应默认 MP（2026-11-30 用户定案「代码里根据显存帮用户设置好默认参数」）。
+
+    h3_shared.profile.vram_default_megapixels：>=24GB→8 / >=16GB→4 / >=12GB→2 / 其余 1。
+    backend venv 无 torch 时走 nvidia-smi 兜底；都失败 = 1。"""
+    svc = Path(__file__).resolve().parent.parent / "services"
+    if str(svc) not in sys.path:
+        sys.path.insert(0, str(svc))
+    try:
+        from h3_shared.profile import vram_default_megapixels
+        return float(vram_default_megapixels())
+    except Exception:                                    # noqa: BLE001
+        return 1.0
+
+
 @app.post("/api/projects/full")
 async def projects_full(
     name: str = Form(...),
     aspect: str = Form("9:16"),
     tier: str = Form("low"),
     max_shot_seconds: int = Form(15),
-    image_mp: float = Form(1.0),
+    image_mp: float | None = Form(None),    # None=按本机显存自动选档（2026-11-30 用户定案）
     video_aspect: str = Form(""),
     video_mp: float = Form(1.5),
     style_anchor: str = Form(""),
@@ -581,8 +596,11 @@ async def projects_full(
     cfg = {"aspect": aspect, "tier": tier, "maxShotSeconds": max_shot_seconds,
            "promptLang": prompt_lang,
            "episodes": episodes, "minutesPerEpisode": minutes_per_episode,
-           # 分辨率出生设定（2026-11-28）：生成时可单独覆盖（imgqueue/H3Shot 的请求级参数）
-           "resolution": {"image_mp": float(image_mp),
+           # 分辨率出生设定（2026-11-28）：生成时可单独覆盖（imgqueue/H3Shot 的请求级参数）。
+           # image_mp 缺省 = 引擎按本机显存自动选档（vram_default_megapixels：
+           # >=24GB→8MP / >=16GB→4MP / >=12GB→2MP / 其余 1MP；创建时算好写死，
+           # 之后项目内分辨率选择框仍可逐请求覆盖）
+           "resolution": {"image_mp": float(image_mp) if image_mp else _vram_mp(),
                           "video_aspect": (video_aspect or "").strip() or aspect,
                           "video_mp": float(video_mp)},
            "style": {"anchor": (style_anchor or "").strip(), "anchor_file": cfg_style_file}}

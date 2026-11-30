@@ -27,7 +27,7 @@ class MediaServicesConfig:
     source: Path
     # 2026-11-28 图片目标模型档案化：plan/MP/API 兜底（旧构造调用不传也能工作）
     image_plan: str = "graph_plan.json"
-    image_megapixels: float = 1.0
+    image_megapixels: float | None = None   # None=引擎按显存自动选档（2026-11-30）
     minimax_api: dict = field(default_factory=dict)
     # 2026-11-30 多目录模型仓：主仓之外的合并检索根（engine folder_paths 附加注册）
     extra_roots: list = field(default_factory=list)
@@ -92,7 +92,7 @@ def load_media_config(path: Path | None = None) -> MediaServicesConfig:
         image_mode=str(image.get("mode") or "vendor"),
         video_mode=str(video.get("mode") or "vendor"),
         image_plan=str(image.get("plan") or "graph_plan.json"),
-        image_megapixels=float(image.get("megapixels") or 1),
+        image_megapixels=(float(image["megapixels"]) if image.get("megapixels") else None),
         minimax_api=dict(ms.get("minimax_api") or {}),
         input_root=_svc_root(ms.get("input_root"), "input"),
         image_python=_svc_python(image),
@@ -114,7 +114,9 @@ def load_media_config(path: Path | None = None) -> MediaServicesConfig:
                           model_assets_root=str(ms.resolve_dir(m["model_assets_root"])),
                           input_root=str(ms.resolve_dir(m["input_root"])),
                           extra_roots=[str(r) for r in ms.model_roots(m)[1:]],
-                          image_plan=m["image"].get("plan") or cfg.image_plan)
+                          image_plan=m["image"].get("plan") or cfg.image_plan,
+                          image_megapixels=(float(m["image"]["megapixels"])
+                                            if m["image"].get("megapixels") else None))
     except Exception as e:                                  # noqa: BLE001
         import logging
         logging.getLogger("workbench.media.config").warning("模型设置接入失败，沿用 yaml：%s", e)

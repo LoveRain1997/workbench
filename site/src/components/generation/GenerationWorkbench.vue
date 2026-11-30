@@ -767,7 +767,7 @@ function open(cfg) {
   spec.value = null
   plan.value = null
   shotPromptDoc.value = null
-  form.positive = ''; form.seedImg = null; form.count = 1; form.mpImg = 1; form.ratio = ''
+  form.positive = ''; form.seedImg = null; form.count = 1; form.mpImg = ''; form.ratio = ''
   form.instruction = ''; form.countLlm = 1; form.temperature = null; form.maxTokens = null
   form.prompt = ''; form.mode = 'direct'; form.seedVid = null; form.size = '256x448'
   form.lowvram = false; form.selected = []; form.concat = false; form.vAspect = '9:16'; form.vMp = 1
@@ -827,14 +827,18 @@ async function initTask() {
       const list = chainShots.value
       form.selected = list.filter(s => !s.overLimit).map(s => s.shotId)   // 默认勾选本集全部可用段
     }
-    // 比例/分辨率偏好回填（自动记住上次选择；草稿仍可再覆盖）
+    // 比例/分辨率偏好回填：上次选择 > 项目出生设定（显存自动档）> 留空
     const pref = loadSizePref()
-    if (t.type === 'image' && pref.image) {
-      if (t.kind !== 'character' && pref.image.ratio) form.ratio = pref.image.ratio
-      if (pref.image.mp) form.mpImg = pref.image.mp
-    } else if ((t.type === 'video' || t.type === 'video-chain') && pref.video) {
-      if (pref.video.aspect) form.vAspect = pref.video.aspect
-      if (pref.video.mp) form.vMp = pref.video.mp
+    if (t.type === 'image') {
+      if (t.kind !== 'character' && pref.image && pref.image.ratio) form.ratio = pref.image.ratio
+      form.mpImg = (pref.image && pref.image.mp !== undefined && pref.image.mp !== '')
+        ? pref.image.mp
+        : (projRes.value.image_mp ?? '')     // 项目默认（显存自动档）直接亮在选择框里
+    } else if ((t.type === 'video' || t.type === 'video-chain')) {
+      if (pref.video && pref.video.aspect) form.vAspect = pref.video.aspect
+      form.vMp = (pref.video && pref.video.mp !== undefined && pref.video.mp !== '')
+        ? pref.video.mp
+        : (projRes.value.video_mp ?? '')
     }
     contractSnap.value = snapForm()   // 契约预填基线（applyDraft 前，各任务类型统一在此定格）
     applyDraft()   // 草稿覆盖契约预填（用户上次编辑优先）
@@ -1806,6 +1810,15 @@ function shortFile(f) {
 
 /* 中栏表单 */
 .f-label { font-size: 12px; color: var(--el-text-color-regular); margin: 10px 0 5px; }
+/* 应用到全部：独占一行、通栏、虚线弱化（2026-11-30 用户反馈按钮挤在下面像标签） */
+.apply-all-btn {
+  width: 100%;
+  margin: 8px 0 0;
+  border-style: dashed;
+  justify-content: center;
+  font-size: 12px;
+}
+.apply-all-btn + .apply-all-btn { margin-top: 6px; }
 .f-label .dim { margin-left: 6px; }
 .f-hint { font-size: 11.5px; line-height: 1.6; color: var(--el-text-color-placeholder); margin-top: 4px; }
 .f-hint .remember-ck { margin-left: 10px; height: auto; }
