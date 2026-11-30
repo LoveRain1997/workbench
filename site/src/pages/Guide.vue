@@ -65,25 +65,25 @@
             <div class="g-opt-t">交给其他 AI 写</div>
             <div class="dim">把小说和制作说明交给任意 AI 助手（如网页版 ChatGPT / DeepSeek），先帮你写好剧本和分镜。完成后导回工作台，后面的图片、视频和成片仍由这台电脑完成。</div>
             <div v-if="branchPick === 'external'" class="g-opt-foot" @click.stop>
-              <button v-if="!packDownloaded" type="button" class="g-btn g-btn-primary" :disabled="packBusy"
-                      @click="downloadPack">{{ packBusy ? '打包中…' : '下载制作资料包' }}</button>
-              <template v-else>
-                <div class="dim" style="margin-bottom:8px">① 把资料包发给任意 AI 助手，让它按里面的说明做完<br>② 把它给你的结果文件（.zip）拖回来：</div>
+              <div class="dim" style="margin-bottom:8px">① 下载资料包发给任意 AI 助手，让它按里面的说明做完<br>② 把它给你的结果文件（.zip）导回来：</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <input type="file" accept=".zip" style="display:none" ref="packInput" @change="onResultFileInput" />
                 <button type="button" class="g-btn g-btn-primary" :disabled="packBusy" @click="packInput?.click()">
-                  {{ packBusy ? '检查中…' : '选择结果文件' }}</button>
-                <!-- 导入失败：结构化错误报告（2026-11-30 用户反馈要看到报错信息） -->
-                <div v-if="packErrors.length" class="g-pack-errors">
-                  <div class="g-err-head">导入未通过（{{ packErrors.length }} 个阶段有问题）——把下面明细发给 AI 修复后重新导出：</div>
-                  <div v-for="e in packErrors" :key="e.stage + e.code" class="g-err-item">
-                    <div class="g-err-title">【{{ e.stage }}】{{ e.code }}　{{ e.message }}</div>
-                    <div v-if="(e.violations || []).length" class="g-err-body">
-                      <div v-for="(v, vi) in e.violations" :key="vi" class="g-err-line">· {{ v }}</div>
-                    </div>
-                    <div v-if="e.hint" class="g-err-hint">修复建议: {{ e.hint }}</div>
+                  {{ packBusy ? '检查中…' : '导入结果包 (.zip)' }}</button>
+                <button type="button" class="g-btn" :disabled="packBusy"
+                        @click="downloadPack">{{ packDownloaded ? '重新下载资料包' : '下载制作资料包' }}</button>
+              </div>
+              <!-- 导入失败：结构化错误报告（2026-11-30 用户反馈要看到报错信息） -->
+              <div v-if="packErrors.length" class="g-pack-errors">
+                <div class="g-err-head">导入未通过（{{ packErrors.length }} 个阶段有问题）——把下面明细发给 AI 修复后重新导出：</div>
+                <div v-for="e in packErrors" :key="e.stage + e.code" class="g-err-item">
+                  <div class="g-err-title">【{{ e.stage }}】{{ e.code }}　{{ e.message }}</div>
+                  <div v-if="(e.violations || []).length" class="g-err-body">
+                    <div v-for="(v, vi) in e.violations" :key="vi" class="g-err-line">· {{ v }}</div>
                   </div>
+                  <div v-if="e.hint" class="g-err-hint">修复建议: {{ e.hint }}</div>
                 </div>
-              </template>
+              </div>
             </div>
           </div>
         </div>
@@ -209,7 +209,7 @@ const pid = computed(() => decodeURIComponent(route.params.pid || projectStore.p
 const state = ref(null)
 const cur = ref('import')          // 当前展示的步骤（可手动跳转；按项目持久化，见 curStepKey）
 const branchPick = ref(null)
-const packDownloaded = ref(false)
+const packDownloaded = ref(false)   // 按项目持久化（localStorage），刷新不丢——见 packDlKey
 const packBusy = ref(false)
 const packInput = ref(null)
 const packErrors = ref([])
@@ -242,7 +242,17 @@ function stepDotStatus(s) {
 /* 步骤记忆（2026-11-30 用户反馈"引导模式没记住当前步骤"）：按项目存 localStorage
  * ——手动跳转即写入；重进引导页恢复上次所在步骤；没存过的项目回退 recommendedNext。 */
 function curStepKey() { return `wb_guide_step_${pid.value || '_'}` }
+function packDlKey() { return `wb_guide_pack_dl_${pid.value || '_'}` }
 watch(cur, v => { try { localStorage.setItem(curStepKey(), v) } catch { /* 隐私模式忽略 */ } })
+watch(packDownloaded, v => {
+  try { v ? localStorage.setItem(packDlKey(), '1') : localStorage.removeItem(packDlKey()) }
+  catch { /* 隐私模式忽略 */
+  }
+})
+function restorePackDownloaded() {
+  try { packDownloaded.value = !!localStorage.getItem(packDlKey()) }
+  catch { packDownloaded.value = false }
+}
 
 function restoreStep(recommended) {
   if (restoredForPid === pid.value) return          // 已恢复过：不覆盖用户当前所在步骤
@@ -250,6 +260,7 @@ function restoreStep(recommended) {
   let saved = null
   try { saved = localStorage.getItem(curStepKey()) } catch { /* 忽略 */ }
   cur.value = saved || recommended || 'import'
+  restorePackDownloaded()                           // 资料包下载记录同样按项目恢复
 }
 
 async function load(keepStep = true) {

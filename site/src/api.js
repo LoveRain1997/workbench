@@ -194,7 +194,7 @@ export const api = {
     { method: 'PUT', body: JSON.stringify(patch) }),
   engineSelfCheck: (patch) => req('/api/settings/engine-selfcheck',
     { method: 'POST', body: JSON.stringify(patch) }),
-  engineWorkflow: (kind) => req(`/api/engine/workflow/${kind}`),
+  engineWorkflow: (kind) => req(`/api/engine/workflow/${kind}/export`),
   resetModelPlan: (kind, plan) => req('/api/settings/models/reset-plan',
     { method: 'POST', body: JSON.stringify({ kind, plan }) }),
   initModelDirs: (patch) => req('/api/settings/models/init-dirs',
