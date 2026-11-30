@@ -4290,7 +4290,15 @@ async def import_skillpack(pid: str, pack_file: UploadFile = File(...),
     tmp.write_bytes(await pack_file.read())
     try:
         from pipeline import skillpack
-        return skillpack.import_result_zip(pid, tmp, coherent=coherent)
+        res = skillpack.import_result_zip(pid, tmp, coherent=coherent)
+        # 导入成功 = 用户实际走了「交给其他 AI」道（2026-11-30 用户实测：导入后
+        # 引导卡在第 2 步——external 卡只改了前端高亮，branch 从未落盘，
+        # choose_method 永远 pending）。行为即选择：自动记录 external 分道。
+        if res.get("applied"):
+            from pipeline import guide as wb_guide
+            if not wb_guide.load_guide_meta(root).get("branch"):
+                wb_guide.save_guide_meta(root, branch="external")
+        return res
     except wb_errors.WorkbenchError as e:
         raise HTTPException(e.status, {"code": e.code, "hint": e.hint, "detail": e.detail}) from e
     except Exception as e:  # noqa: BLE001
