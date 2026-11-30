@@ -64,13 +64,18 @@ def node_call(skill: str, *args, timeout: int = 300) -> str:
 
 
 def validate(skill: str, *args) -> list[str]:
-    """跑 validate/checkup，返回违规列表（过了 = []）。"""
+    """跑 validate/checkup，返回违规列表（过了 = []）。
+
+    stderr 噪音过滤（2026-11-30）：node 运行时的 UNDICI/trace-warnings 警告会混进
+    GateError.output——它们不是违规，混进错误报告会误导外部 AI 修错方向。"""
     jobs.note(f"脚本校验：{skill}")
+    _NOISE = ("(node:", "trace-warnings", "UNDICI", "EnvHttpProxyAgent")
     try:
         node_call(skill, *args)
         return []
     except GateError as e:
-        return [ln.strip() for ln in e.output.splitlines() if ln.strip()][-30:]
+        return [ln.strip() for ln in e.output.splitlines() if ln.strip()
+                and not any(n in ln for n in _NOISE)][-30:]
 
 
 def read_pass(skill: str, name: str) -> str:

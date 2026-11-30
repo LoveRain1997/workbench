@@ -72,6 +72,17 @@
                 <input type="file" accept=".zip" style="display:none" ref="packInput" @change="onResultFileInput" />
                 <button type="button" class="g-btn g-btn-primary" :disabled="packBusy" @click="packInput?.click()">
                   {{ packBusy ? '检查中…' : '选择结果文件' }}</button>
+                <!-- 导入失败：结构化错误报告（2026-11-30 用户反馈要看到报错信息） -->
+                <div v-if="packErrors.length" class="g-pack-errors">
+                  <div class="g-err-head">导入未通过（{{ packErrors.length }} 个阶段有问题）——把下面明细发给 AI 修复后重新导出：</div>
+                  <div v-for="e in packErrors" :key="e.stage + e.code" class="g-err-item">
+                    <div class="g-err-title">【{{ e.stage }}】{{ e.code }}　{{ e.message }}</div>
+                    <div v-if="(e.violations || []).length" class="g-err-body">
+                      <div v-for="(v, vi) in e.violations" :key="vi" class="g-err-line">· {{ v }}</div>
+                    </div>
+                    <div v-if="e.hint" class="g-err-hint">修复建议: {{ e.hint }}</div>
+                  </div>
+                </div>
               </template>
             </div>
           </div>
@@ -201,6 +212,7 @@ const branchPick = ref(null)
 const packDownloaded = ref(false)
 const packBusy = ref(false)
 const packInput = ref(null)
+const packErrors = ref([])
 let pollTimer = null
 let restoredForPid = ''            // 本次会话已为哪个 pid 恢复过步骤（防重复覆盖手动跳转）
 
@@ -327,17 +339,26 @@ async function onResultFileInput(ev) {
   ev.target.value = ''                    // 允许重复选择同一文件
   if (!file) return
   packBusy.value = true
+  packErrors.value = []
   try {
     const r = await api.importSkillpack(pid.value, file)
     if (r.ok) {
       ElMessage.success('结果包检查通过，剧本素材已就位')
+      packErrors.value = []
       await load()
       cur.value = state.value?.recommendedNext || 'content'
     } else {
-      ElMessage.error('结果包有问题——请看流水线页的详细提示，或让 AI 修复后再导一次')
+      // 结构化错误报告直接展示（阶段/违规明细/修复建议），不只弹一句 toast
+      packErrors.value = r.errors || []
+      ElMessage.error(`结果包未通过（${(r.errors || []).length} 个阶段有问题）——明细见下方`)
       load()
     }
-  } catch (e) { ElMessage.error(e.hint || e.message || '导入失败：确认拿到的是 .zip 结果文件') }
+  } catch (e) {
+    packErrors.value = [{ stage: '导入', code: e.code || 'ERROR',
+                          message: e.hint || e.message || '导入失败：确认拿到的是 .zip 结果文件',
+                          violations: [], hint: '' }]
+    ElMessage.error(e.hint || e.message || '导入失败：确认拿到的是 .zip 结果文件')
+  }
   finally { packBusy.value = false }
 }
 
@@ -475,4 +496,12 @@ async function reopenGuide() {
 .guide-loading { display: flex; justify-content: center; padding: 120px 0; }
 .dim { color: var(--el-text-color-secondary); font-size: 13px; }
 @media (max-width: 768px) { .g-branch { grid-template-columns: 1fr; } }
+/* 结果包导入错误报告（2026-11-30） */
+.g-pack-errors { margin-top: 12px; max-width: 560px; }
+.g-err-head { font-size: 13px; font-weight: 600; color: #f56c6c; margin-bottom: 8px; }
+.g-err-item { border: 1px solid rgba(245, 108, 108, 0.35); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.g-err-title { font-size: 12px; font-weight: 600; }
+.g-err-body { margin-top: 4px; }
+.g-err-line { font-size: 12px; line-height: 1.6; color: var(--el-text-color-regular); word-break: break-all; }
+.g-err-hint { margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); }
 </style>

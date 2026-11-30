@@ -291,10 +291,19 @@ def _gate(root: Path, stage: str, cand: Path, applied: dict) -> list[str]:
     if stage == "script":
         outline = applied.get("outline") or _contract_path(root, "outline")
         art = applied.get("art") or _contract_path(root, "art")
+        # 依赖契约缺失 → 诚实指向上游（2026-11-30：此前 ENOENT 被当违规文本，
+        # 把"先补上游"误导成"修对白/秒数"）
+        for p, need, up in ((outline, "outline.json", "outline"), (art, "art.json", "art")):
+            if not Path(p).is_file():
+                raise wb_errors.WorkbenchError(
+                    "FILE", f"script 质量门需要 {need}（本地或本次包内）——先完成上游 {up}")
         return shuohao.validate("script", "validate", cand, "--outline", str(outline), "--art", str(art))
     if stage == "storyboard":
         script = applied.get("script") or _contract_path(root, "script")
         outline = applied.get("outline") or _contract_path(root, "outline")
+        if not Path(script).is_file():
+            raise wb_errors.WorkbenchError(
+                "FILE", "storyboard 质量门需要 script.json（本地或本次包内）——先完成上游 script")
         return shuohao.validate("storyboard", "validate", cand, "--script", str(script),
                                 "--outline", str(outline))
     raise wb_errors.WorkbenchError("CONFIG", f"未知阶段：{stage}")
@@ -332,6 +341,9 @@ def import_result_zip(pid: str, zip_path: Path) -> dict:
                 errors.append({"stage": stage, "code": "UPSTREAM_FAILED",
                                "message": f"上游阶段 {_blocked} 未通过——先修复上游错误再导入本阶段",
                                "violations": [], "hint": _HINT.get(_blocked[0], "")})
+                # 连坐链闭合（2026-11-30 实测替罪羊包：art 被阻断却没记失败 → script
+                # 没被拦 → script 门去读不存在的 art.json 报 ENOENT，误导修复方向）
+                _failed_stages.append(stage)
                 continue
             # 本地权威数据保护：契约已存在且非空 → 跳过（永不覆盖）。
             # P1 修复（2026-11-29 测试报告）：跳过前对包内内容做轻量结构预检——
