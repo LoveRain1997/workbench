@@ -3499,6 +3499,7 @@ def storyboard_segment_edit(pid: str, seg_id: str, body: SegmentEditIn):
 
 class H3ChainRunIn(BaseModel):
     shot_ids: list[str]                  # 按序生成（第 N 段自动链上第 N-1 段产物）
+    seed: int | None = None              # 采样种子（None=引擎自动；build_shot_video 有此参）
     seconds: float | None = None
     width: int = 256
     height: int = 448
