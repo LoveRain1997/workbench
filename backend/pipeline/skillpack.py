@@ -101,12 +101,17 @@ _SKILL_MD = """# {pid} · 小说 → 短剧流水线 执行手册
    shallow depth of field / soft key light 一类）——角色图构图由本地程序的三视图模板
    统一拼装，LLM 写构图词会与之正面冲突（实证：开头半身景别 → 三视图全员无下半身）。
    `image.sheet` 的三分区版面规则不受此条影响。
-5. 阶段依赖（前一步产物是后一步输入，缺失先补上游）：
+5. **分镜宫格图提示词不归 LLM 产出（2026-11-30）**：storyboard 的 `h3Prompt` 只写
+   **视频**生成提示词（英文）；分镜宫格**图片**的出图提示词由本地程序拼装（全局模板 +
+   段内剧情 INPUT 块 + Picture 参考声明），资料库分镜卡展示的 Prompt 全文即此拼装结果，
+   与批量出图同源。LLM 不要在 storyboard 里写图片提示词，也不要模拟 `@` 引用语法
+   （参考图由服务端按有图资产自动注入，`@名称` 是本地编辑器语法，写进提示词会原样发给模型）。
+6. 阶段依赖（前一步产物是后一步输入，缺失先补上游）：
    outline → cast（characters）→ art（scenes/props）→ script → storyboard
-6. 每阶段：读 `skills/novel-<stage>/SKILL.md` 与 `references/` 规则原文 →
+7. 每阶段：读 `skills/novel-<stage>/SKILL.md` 与 `references/` 规则原文 →
    按规则产出 → 自跑质量门 → 过门才写 `out/<阶段契约名>`；不过门按违规明细修复后重跑。
-7. `out/` 只放 5 个契约 JSON；引用路径（如有）一律项目相对路径。
-8. 不要改本包 skills/ 与 config/；不要输出解释性文件进 out/。
+8. `out/` 只放 5 个契约 JSON；引用路径（如有）一律项目相对路径。
+9. 不要改本包 skills/ 与 config/；不要输出解释性文件进 out/。
 
 ## 阶段 → 输入 → 输出
 | 阶段 | 输入 | 输出 out/ |

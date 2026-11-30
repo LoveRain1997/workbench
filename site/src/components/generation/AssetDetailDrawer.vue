@@ -130,9 +130,17 @@
         </template>
         <template v-else>
         <template v-if="ctx.type === 'grid'">
-          <div class="ad-k">panel 规划摘要 <span class="ad-dim">宫格提示词由全局模板 + 本段分镜内容组装，逐段不编辑</span></div>
-          <el-input v-model="promptEdit.positive" type="textarea" :rows="6" :disabled="demo"
-                    placeholder="该镜还没有首帧提示词——可在生成台「保存为默认」补写" />
+          <div class="ad-k">refs 参考清单
+            <span class="ad-dim">出图时由服务端按有图资产自动注入（场景 → 人物 → 道具），与提示词 Picture 声明对位</span>
+          </div>
+          <div class="ad-refs" v-if="(ctx.asset.refs || []).length">
+            <el-tag v-for="r in ctx.asset.refs" :key="r" size="small" effect="plain" style="margin:0 6px 6px 0">@{{ r }}</el-tag>
+          </div>
+          <div class="ad-k" style="margin-top:8px">出图提示词全文
+            <span class="ad-dim">全局模板 + 本段剧情/panel 计划程序拼装——与批量出图完全同源，逐段不手编</span>
+          </div>
+          <el-input v-model="promptEdit.positive" type="textarea" :rows="14" :disabled="demo"
+                    placeholder="本段还没有可拼装的出图提示词（分镜剧情为空）" />
         </template>
         <template v-else>
           <div class="ad-k">positive</div>
@@ -721,6 +729,7 @@ function shortFile(f) {
 }
 .ad-dim { font-size: 11.5px; font-weight: 400; color: var(--el-text-color-placeholder); }
 .ad-k { font-size: 11px; letter-spacing: 1px; color: var(--el-text-color-placeholder); margin-bottom: 4px; }
+.ad-refs { margin: 4px 0 2px; }
 .ad-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ad-name { font-size: 16px; font-weight: 700; color: var(--el-text-color-primary); }
 .ad-id {

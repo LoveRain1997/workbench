@@ -39,7 +39,7 @@ from pipeline import exim
 from pipeline import storyboard as sb
 from pipeline import project as pj
 from pipeline import h3prompt as h3prompt_mod
-from pipeline.imgqueue import strip_framing_directives
+from pipeline.imgqueue import strip_framing_directives, _grid_prompt
 from pipeline.submissions import runner as submissions_runner
 
 setup_logging()
@@ -797,6 +797,22 @@ def library_bundle(pid: str):
                                 return str(c[key]), key
                         return "", "frame"
                     _ct = [_cut_text(c) for c in cuts]
+                    # Prompt 全文 = 程序拼装的真实出图提示词（全局模板 + 段内 INPUT 块 +
+                    # panel 计划/兜底）——与 imgqueue 队列组装完全同源（2026-11-30
+                    # 用户实测抽屉里"该帧还没有首帧提示词"：关键帧时代遗留字段未接）。
+                    try:
+                        from pipeline.imgqueue import _grid_prompt as _gp_full
+                        _full_prompt = _gp_full(root, seg)
+                    except Exception as _e:                  # noqa: BLE001
+                        _full_prompt = ""
+                        log.warning("grid prompt 组装失败 %s：%s", seg.get("id"), _e)
+                    try:
+                        from pipeline import h3plan as _h3p
+                        _sn, _cn, _sf, _cf = _h3p.seg_ref_plan(root, seg)
+                        _ref_names = ([f"场景/{x}" for x in _sn if _sf]
+                                      + [x for x in _cn if _cf])
+                    except Exception:                        # noqa: BLE001
+                        _ref_names = []
                     grids.append({
                         "id": seg.get("id", ""),
                         "ep": ep_no,
@@ -808,9 +824,10 @@ def library_bundle(pid: str):
                             (c.get("action") or c.get("dialogue")
                              or c.get("frame") or "").strip()
                             for c in cuts[:3])[:160],
-                        "prompt": "\n".join(
+                        "prompt": _full_prompt or "\n".join(
                             f"Panel {i + 1} | {p.get('t0')}-{p.get('t1')}s | {p.get('shot')} | {p.get('action')}"
                             for i, p in enumerate(panels)) or "",
+                        "refs": _ref_names,
                         "file": seg.get("gridImage") or "",
                         "panelCount": len(panels),
                         "planSource": plan.get("source") or "",

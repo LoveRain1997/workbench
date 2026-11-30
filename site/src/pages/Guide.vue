@@ -113,14 +113,25 @@
       <!-- ④ 生成角色和场景图片（可跳过） -->
       <template v-else-if="cur === 'assets'">
         <h3>生成角色和场景图片</h3>
-        <div class="dim" style="margin-bottom:12px">
-          缺 {{ st.assets.characters_missing }} 张角色图、{{ st.assets.scenes_missing }} 张场景图。
-          这些图是生成视频时的参考——没有它们，画面里的人物和场景可能对不上。
-        </div>
-        <div style="display:flex;gap:10px;align-items:center">
-          <el-button type="primary" size="large" :disabled="!!runningJob" @click="runAssets">开始生成图片</el-button>
-          <el-button size="large" @click="skipAssets">跳过（画面质量会差一些）</el-button>
-        </div>
+        <!-- 完成态（2026-11-30 用户实测：图已全生成，本步还摆着"开始生成"按钮） -->
+        <template v-if="st.assets.status === 'succeeded'">
+          <div class="dim" style="margin-bottom:12px">
+            角色图 {{ st.assets.characters_total }} 张、场景图 {{ st.assets.scenes_total }} 张已全部就绪——
+            直接进入下一步生成视频（出图可随时去资料库补生成或重生成）。
+          </div>
+          <el-button type="primary" size="large" @click="cur = 'videos'">下一步：生成视频</el-button>
+          <el-button size="large" @click="goLibrary">去资料库查看/重生成图片</el-button>
+        </template>
+        <template v-else>
+          <div class="dim" style="margin-bottom:12px">
+            缺 {{ st.assets.characters_missing }} 张角色图、{{ st.assets.scenes_missing }} 张场景图。
+            这些图是生成视频时的参考——没有它们，画面里的人物和场景可能对不上。
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <el-button type="primary" size="large" :disabled="!!runningJob" @click="runAssets">开始生成图片</el-button>
+            <el-button size="large" @click="skipAssets">跳过（画面质量会差一些）</el-button>
+          </div>
+        </template>
       </template>
 
       <!-- ⑥ 生成视频段 -->
@@ -326,6 +337,10 @@ function goSettingsForLlm() {
   router.push('/settings?back=guide')
 }
 
+function goLibrary() {
+  router.push(`/library/${encodeURIComponent(pid.value)}`)
+}
+
 /* ---- ② B：外部 AI 资料包 ---- */
 async function downloadPack() {
   packBusy.value = true
@@ -483,7 +498,7 @@ async function reopenGuide() {
 </script>
 
 <style scoped>
-.guide-page { max-width: 920px; margin: 0 auto; }
+.guide-page { max-width: 1200px; margin: 0 auto; }   /* 引导流程保持居中阅读宽度；920→1200（2026-11-30 反馈右侧留白过多） */
 .g-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
 .g-head h2 { margin: 0 0 4px; }
 .g-sub { color: var(--el-text-color-secondary); font-size: 13px; }

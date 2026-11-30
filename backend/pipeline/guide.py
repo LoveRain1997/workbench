@@ -137,15 +137,19 @@ def _step_content(root: Path, meta: dict) -> dict:
 
 
 def _missing_assets(root: Path) -> dict:
-    """角色/场景缺图统计（imgqueue.collect 的 include_done=False 语义）。"""
+    """角色/场景缺图统计（imgqueue.collect 的 include_done=False 语义）+ 总量。"""
     try:
         from pipeline import imgqueue
         chars = imgqueue.collect(root, "character", include_done=False)
         scenes = imgqueue.collect(root, "scene", include_done=False)
-        return {"characters_missing": len(chars), "scenes_missing": len(scenes)}
+        chars_all = imgqueue.collect(root, "character", include_done=True)
+        scenes_all = imgqueue.collect(root, "scene", include_done=True)
+        return {"characters_missing": len(chars), "scenes_missing": len(scenes),
+                "characters_total": len(chars_all), "scenes_total": len(scenes_all)}
     except Exception as e:                                  # noqa: BLE001
         log.warning("assets 统计失败：%s", e)
-        return {"characters_missing": 0, "scenes_missing": 0, "error": str(e)[:120]}
+        return {"characters_missing": 0, "scenes_missing": 0,
+                "characters_total": 0, "scenes_total": 0, "error": str(e)[:120]}
 
 
 def _step_assets(root: Path, meta: dict, content: dict) -> dict:
