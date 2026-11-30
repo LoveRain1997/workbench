@@ -494,18 +494,14 @@ def _infer_series(book_text: str) -> tuple[int, int]:
 
 
 def _vram_mp() -> float:
-    """显存自适应默认 MP（2026-11-30 用户定案「代码里根据显存帮用户设置好默认参数」）。
+    """资产档默认 MP（2026-11-30 用户纠偏定案：资产图是视频参考，不是日常出图）。
 
-    h3_shared.profile.vram_default_megapixels：>=24GB→8 / >=16GB→4 / >=12GB→2 / 其余 1。
-    backend venv 无 torch 时走 nvidia-smi 兜底；都失败 = 1。"""
-    svc = Path(__file__).resolve().parent.parent / "services"
-    if str(svc) not in sys.path:
-        sys.path.insert(0, str(svc))
-    try:
-        from h3_shared.profile import vram_default_megapixels
-        return float(vram_default_megapixels())
-    except Exception:                                    # noqa: BLE001
-        return 1.0
+    消费端实测：视频输出 480×864（0.41MP），r2v ref_image_size="max" 短边≤2048
+    只缩不放——参考图短边 >~1024 后细节边际收益骤减，而 conditioning latent token
+    随面积线性涨（VAE encode + DiT 注意力），批量资产 4MP = 4 倍时长换不到对应质量。
+    故资产统一 1MP（长边≈视频长边量级）；显存档（vram_default_megapixels）只用于
+    生成台手动单张出图，两者用途不同、默认分档。"""
+    return 1.0
 
 
 @app.post("/api/projects/full")
@@ -597,9 +593,8 @@ async def projects_full(
            "promptLang": prompt_lang,
            "episodes": episodes, "minutesPerEpisode": minutes_per_episode,
            # 分辨率出生设定（2026-11-28）：生成时可单独覆盖（imgqueue/H3Shot 的请求级参数）。
-           # image_mp 缺省 = 引擎按本机显存自动选档（vram_default_megapixels：
-           # >=24GB→8MP / >=16GB→4MP / >=12GB→2MP / 其余 1MP；创建时算好写死，
-           # 之后项目内分辨率选择框仍可逐请求覆盖）
+           # image_mp 缺省 = 资产档 1MP（视频参考用途，见 _vram_mp 注释；创建时
+           # 算好写死，项目内分辨率选择框仍可逐请求覆盖）
            "resolution": {"image_mp": float(image_mp) if image_mp else _vram_mp(),
                           "video_aspect": (video_aspect or "").strip() or aspect,
                           "video_mp": float(video_mp)},

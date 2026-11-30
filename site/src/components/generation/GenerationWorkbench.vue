@@ -827,13 +827,15 @@ async function initTask() {
       const list = chainShots.value
       form.selected = list.filter(s => !s.overLimit).map(s => s.shotId)   // 默认勾选本集全部可用段
     }
-    // 比例/分辨率偏好回填：上次选择 > 项目出生设定（显存自动档）> 留空
+    // 比例/分辨率偏好回填：上次选择 > 项目出生设定（资产档 1MP；角色三视图 2MP 面板预算）> 留空
     const pref = loadSizePref()
     if (t.type === 'image') {
       if (t.kind !== 'character' && pref.image && pref.image.ratio) form.ratio = pref.image.ratio
+      const projMp = Number(projRes.value.image_mp) || 1
+      const kindMp = t.kind === 'character' ? Math.max(projMp, 2) : projMp
       form.mpImg = (pref.image && pref.image.mp !== undefined && pref.image.mp !== '')
         ? pref.image.mp
-        : (projRes.value.image_mp ?? '')     // 项目默认（显存自动档）直接亮在选择框里
+        : kindMp                              // 项目默认直接亮在选择框里
     } else if ((t.type === 'video' || t.type === 'video-chain')) {
       if (pref.video && pref.video.aspect) form.vAspect = pref.video.aspect
       form.vMp = (pref.video && pref.video.mp !== undefined && pref.video.mp !== '')

@@ -578,6 +578,14 @@ def run(project_root: Path, kind: str, *, base: int | None = None,
         _pj = project_root / "project.json"
         if _pj.is_file():
             megapixels = ((_read(_pj) or {}).get("resolution") or {}).get("image_mp")
+        # 资产档微调（2026-11-30 用户定案：资产=视频参考，1MP 基准；角色三视图例外）：
+        # 角色图是身份锚定源且 16:9 三等分面板预算小（1MP 时仅 ~437×736/面板），
+        # 抬到 2MP 保证面板细节；场景/道具/宫格整帧消费，跟项目默认即可。
+        if kind == "character":
+            try:
+                megapixels = max(float(megapixels or 0), 2.0)
+            except (TypeError, ValueError):
+                megapixels = 2.0
 
     style_text = _style_anchor_text(project_root)
 
