@@ -1,6 +1,5 @@
 {
  "version": 2,
- "profile": "h3_image",
  "workflow": "Minimax H3 Image精准Sigma文生图.json",
  "nodes": {
   "14": {

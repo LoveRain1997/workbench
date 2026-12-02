@@ -1,5 +1,8 @@
-# ===== 密钥配置（真值只存本地）=====
+# ===== 密钥/本机配置（真值只存本地）=====
 backend/config/llm.yaml
+backend/config/comfy-launcher/settings.yaml
+backend/config/comfy-launcher/comfyui.pid
+backend/config/comfy-launcher/comfyui.meta.json
 config/server-settings.yaml
 config/engine-mode.yaml
 
@@ -14,6 +17,8 @@ backend/temp/
 backend/.gates.jsonl
 backend/work/
 backend/input/
+# 用户上传的参考图（不入库）
+/input/
 backend/backend_restart.log
 backend/logs/
 .gates.jsonl
@@ -42,5 +47,9 @@ hf_dl.log
 job1.json
 *.log
 
-# 本地临时目录（不入库）
+# 本地临时目录 / 一次性开发脚本（不入库）
 tmp/
+_fix_batch3.py
+_rev1_patch.py
+_v_settings2.png
+.ruff_cache/

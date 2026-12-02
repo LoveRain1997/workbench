@@ -371,7 +371,8 @@
             </el-button>
             <div class="f-label">视频工作流</div>
             <el-select v-model="form.vPlan" size="default" style="width:100%">
-              <el-option v-for="p in videoPlans" :key="p.name" :value="p.name" :label="planLabel(p.name)" />
+              <el-option value="" label="跟随设置页默认" />
+              <el-option v-for="p in videoPlans" :key="p.name" :value="p.name" :label="p.label || p.workflow || p.name" />
             </el-select>
             <el-collapse class="adv">
               <el-collapse-item title="高级参数" name="adv">
@@ -527,7 +528,8 @@ import { projectStore as store, library, restoreAssetVersion, refreshLibraryQuie
 import { MP_OPTIONS, VIDEO_ASPECTS, mpLabel, imgSize, videoSize } from '../../utils/resolution'
 import MentionEditor from './MentionEditor.vue'
 
-/* 视频工作流 plan 清单（多工作流 2026-11-29）：极速/全能参考可切换 */
+/* 视频工作流档案清单（2026-12-01）：官方长视频/极速视频，''=跟随设置页默认；
+   默认值由设置页选（后端 /api/engine/workflow-defaults），这里只做本次覆盖 */
 const videoPlans = ref([])
 let plansLoaded = false
 async function loadVideoPlans() {
@@ -536,10 +538,8 @@ async function loadVideoPlans() {
   try { videoPlans.value = (await api.videoPlans()).plans || [] } catch { /* 清单失败不挡生成 */ }
 }
 function planLabel(name) {
-  if (!name) return '全能参考·公司版'
-  if (name.includes('turbo')) return '极速模式（pi-Flow 2/4 步·DWD）'
-  if (name === 'graph_plan.json' || name.includes('company')) return '全能参考·公司版'
-  return name.replace('graph_plan_', '').replace('.json', '')
+  const hit = videoPlans.value.find(p => p.name === name)
+  return hit ? (hit.label || hit.workflow || hit.name) : (name || '')
 }
 
 /* ---- 生成台就地 AI 优化 / 译文查看（对齐编排库 2026-11-29 用户需求）----
@@ -646,7 +646,7 @@ const form = reactive({
   prompt: '', seconds: 5, mode: 'direct', seedVid: null,
   // video 共用
   size: '256x448', lowvram: false, vAspect: '', vMp: '',            // 画幅/MP ''=项目默认（分辨率 UI 直达）
-  vPlan: '',                                                        // 视频工作流 plan ''=项目默认（多工作流 2026-11-29）
+  vPlan: '',                                                        // 视频工作流档案 ''=跟随设置页默认（2026-12-01）
 
   // video-chain
   selected: [], concat: false,
@@ -722,6 +722,12 @@ function withAutoMentions(t, text) {
   for (const cid of (a.characters || [])) {
     const c = (library.characters || []).find(x => x.id === cid || x.name === cid)
     if (c && c.image && c.image.file) want.push(c.name || cid)
+  }
+  // 道具（2026-11-30 补齐）：与服务端 refs 注入顺序（场景→人物→道具）对齐——
+  // 剧情关键道具（手机/杯子）是画面必需物，漏 @ 会被依赖门提示
+  for (const prid of (a.props || [])) {
+    const pr = (library.props || []).find(x => x.id === prid || x.name === prid)
+    if (pr && pr.image && pr.image.file) want.push(pr.name || prid)
   }
   const missing = want.filter(n => !text.includes('@' + n))
   if (!missing.length) return text
@@ -1558,7 +1564,7 @@ async function genCut(c) {
     const r = await api.runH3Cut(t.pid, t.shotId, c.idx, {
       width, height, seed: form.seedVid,
       aspect_ratio: form.vAspect || undefined, megapixels: form.vMp === '' ? null : (form.vMp || undefined),
-      video_plan: form.vPlan || undefined,
+      workflow: form.vPlan || undefined,     // ''=跟随设置页默认（工作流档案）
     })
     const job = await pollJob(r.job_id, j => tickProgress(j, `镜头 ${String(c.idx).padStart(2, '0')}`))
     if (job.status === 'error') throw job.error || { code: 'INTERNAL', hint: '镜头生成失败' }
@@ -1598,7 +1604,7 @@ async function runVideo(t) {
     seed: form.seedVid, prompt: form.prompt.trim(),
     aspect_ratio: form.vAspect || undefined,             // ''=项目出生设定
     megapixels: form.vMp === '' ? null : (form.vMp || undefined),
-    video_plan: form.vPlan || undefined,                 // ''=项目出生设定（多工作流）
+    workflow: form.vPlan || undefined,                   // ''=跟随设置页默认（工作流档案）
   })
   const job = await pollJob(r.job_id, j => tickProgress(j, `生成视频 ${t.shotId}`))
   if (job.status === 'error') throw job.error || { code: 'INTERNAL', hint: '引擎执行失败' }
@@ -1618,7 +1624,7 @@ async function runChain(t) {
   const { width, height } = videoWH.value
   const r = await api.runH3Chain(t.pid, ids, { width, height, lowvram: form.lowvram, concat: form.concat,
     aspect_ratio: form.vAspect || undefined, megapixels: form.vMp === '' ? null : (form.vMp || undefined),
-    video_plan: form.vPlan || undefined })
+    workflow: form.vPlan || undefined })
   const job = await pollJob(r.job_id, j => tickProgress(j, '连续生成视频'))
   if (job.status === 'error') throw job.error || { code: 'INTERNAL', hint: '引擎执行失败' }
   jobResult.value = job.result || {}

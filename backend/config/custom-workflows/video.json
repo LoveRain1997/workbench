@@ -1,0 +1,430 @@
+{
+ "meta": {
+  "imported_at": "2026-12-01 12:40:00",
+  "name": "极速视频",
+  "warnings": [],
+  "classes": [
+   "BasicGuider",
+   "BlockSparseAttention",
+   "CLIPLoader",
+   "ComfyMathExpression",
+   "ComfySwitchNode",
+   "CreateVideo",
+   "DWD Decode",
+   "KSamplerSelect",
+   "Load LakonLab Adapter",
+   "LoadImage",
+   "MiniMaxH3ReferenceToVideo",
+   "MiniMaxH3SigmaShift",
+   "PrimitiveFloat",
+   "PrimitiveInt",
+   "RandomNoise",
+   "SamplerCustomAdvanced",
+   "SaveVideo",
+   "UNETLoader",
+   "VAEDecodeAudio",
+   "VAELoader",
+   "pi-Flow Scheduler"
+  ],
+  "placeholders": [
+   "{{IMAGE1}}..{{IMAGE9}}（按需槽位）",
+   "{{SEED}}",
+   "{{PROMPT}}",
+   "{{WIDTH}}",
+   "{{HEIGHT}}",
+   "{{SECONDS}}"
+  ],
+  "wired": [
+   "手动适配版（2026-12-01 转换器初代）：首帧 LoadImage 解除 bypass 接 {{IMAGE1}}；尺寸直驱"
+  ],
+  "mode": "全能参考（MiniMaxH3ReferenceToVideo，ref_image_0..8）+ DWD 2-step 极速采样"
+ },
+ "workflow": {
+  "15": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "71_56",
+     0
+    ],
+    "filename_prefix": "video/pi-H3-DWD",
+    "format": "auto",
+    "format.codec": "auto",
+    "codec": "auto"
+   }
+  },
+  "21": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE1}}",
+    "upload": "image"
+   }
+  },
+  "71_64": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "71_65": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "71_66": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+   }
+  },
+  "71_67": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+   }
+  },
+  "71_9": {
+   "class_type": "BasicGuider",
+   "inputs": {
+    "model": [
+     "71_20",
+     0
+    ],
+    "conditioning": [
+     "71_6",
+     0
+    ]
+   }
+  },
+  "71_10": {
+   "class_type": "RandomNoise",
+   "inputs": {
+    "noise_seed": "{{SEED}}"
+   }
+  },
+  "71_7": {
+   "class_type": "KSamplerSelect",
+   "inputs": {
+    "sampler_name": "euler"
+   }
+  },
+  "71_8": {
+   "class_type": "pi-Flow Scheduler",
+   "inputs": {
+    "model": [
+     "71_20",
+     0
+    ],
+    "steps": [
+     "71_69_36",
+     0
+    ],
+    "min_raw_t": 0,
+    "max_raw_t": [
+     "71_69_38",
+     0
+    ],
+    "final_step_size_scale": 0.6
+   }
+  },
+  "71_6": {
+   "class_type": "MiniMaxH3ReferenceToVideo",
+   "inputs": {
+    "clip": [
+     "71_65",
+     0
+    ],
+    "vae": [
+     "71_66",
+     0
+    ],
+    "prompt": "{{PROMPT}}",
+    "width": "{{WIDTH}}",
+    "height": "{{HEIGHT}}",
+    "length": [
+     "71_63_32",
+     1
+    ],
+    "ref_image_size": "match",
+    "ref_image_0": [
+     "ref0",
+     0
+    ],
+    "ref_image_1": [
+     "ref1",
+     0
+    ],
+    "ref_image_2": [
+     "ref2",
+     0
+    ],
+    "ref_image_3": [
+     "ref3",
+     0
+    ],
+    "ref_image_4": [
+     "ref4",
+     0
+    ],
+    "ref_image_5": [
+     "ref5",
+     0
+    ],
+    "ref_image_6": [
+     "ref6",
+     0
+    ],
+    "ref_image_7": [
+     "ref7",
+     0
+    ],
+    "ref_image_8": [
+     "ref8",
+     0
+    ]
+   }
+  },
+  "71_19": {
+   "class_type": "MiniMaxH3SigmaShift",
+   "inputs": {
+    "model": [
+     "71_69_35",
+     0
+    ],
+    "shift_video": 11.99,
+    "shift_audio": 3
+   }
+  },
+  "71_20": {
+   "class_type": "BlockSparseAttention",
+   "inputs": {
+    "model": [
+     "71_19",
+     0
+    ],
+    "selection": "sol-attn",
+    "selection.tau": 1,
+    "start_percent": 0,
+    "end_percent": 1,
+    "dense_blocks": "0, 1",
+    "min_tokens": 12288,
+    "extra_tokens": 256,
+    "sink_conditioning": "exact_kv_and_rows",
+    "verbose": false
+   }
+  },
+  "71_53": {
+   "class_type": "SamplerCustomAdvanced",
+   "inputs": {
+    "noise": [
+     "71_10",
+     0
+    ],
+    "guider": [
+     "71_9",
+     0
+    ],
+    "sampler": [
+     "71_7",
+     0
+    ],
+    "sigmas": [
+     "71_8",
+     0
+    ],
+    "latent_image": [
+     "71_6",
+     1
+    ]
+   }
+  },
+  "71_54": {
+   "class_type": "DWD Decode",
+   "inputs": {
+    "samples": [
+     "71_53",
+     0
+    ]
+   }
+  },
+  "71_55": {
+   "class_type": "VAEDecodeAudio",
+   "inputs": {
+    "samples": [
+     "71_53",
+     0
+    ],
+    "vae": [
+     "71_67",
+     0
+    ]
+   }
+  },
+  "71_56": {
+   "class_type": "CreateVideo",
+   "inputs": {
+    "images": [
+     "71_54",
+     0
+    ],
+    "audio": [
+     "71_55",
+     0
+    ],
+    "fps": 24,
+    "bit_depth": "auto",
+    "color_space": "sRGB",
+    "chroma_subsampling": "auto",
+    "codec": "none"
+   }
+  },
+  "71_69_36": {
+   "class_type": "PrimitiveInt",
+   "inputs": {
+    "value": 2
+   }
+  },
+  "71_69_37": {
+   "class_type": "ComfyMathExpression",
+   "inputs": {
+    "values.a": [
+     "71_69_36",
+     0
+    ],
+    "expression": "a > 2"
+   }
+  },
+  "71_69_38": {
+   "class_type": "ComfyMathExpression",
+   "inputs": {
+    "values.a": [
+     "71_69_36",
+     0
+    ],
+    "expression": "0.96 if a > 2 else 0.93"
+   }
+  },
+  "71_69_2": {
+   "class_type": "Load LakonLab Adapter",
+   "inputs": {
+    "model": [
+     "71_64",
+     0
+    ],
+    "adapter_name": "pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+    "adapter_strength": 1
+   }
+  },
+  "71_69_34": {
+   "class_type": "Load LakonLab Adapter",
+   "inputs": {
+    "model": [
+     "71_64",
+     0
+    ],
+    "adapter_name": "pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+    "adapter_strength": 1
+   }
+  },
+  "71_69_35": {
+   "class_type": "ComfySwitchNode",
+   "inputs": {
+    "on_false": [
+     "71_69_2",
+     0
+    ],
+    "on_true": [
+     "71_69_34",
+     0
+    ],
+    "switch": [
+     "71_69_37",
+     2
+    ]
+   }
+  },
+  "71_63_31": {
+   "class_type": "PrimitiveFloat",
+   "inputs": {
+    "value": "{{SECONDS}}"
+   }
+  },
+  "71_63_32": {
+   "class_type": "ComfyMathExpression",
+   "inputs": {
+    "values.a": [
+     "71_63_31",
+     0
+    ],
+    "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17"
+   }
+  },
+  "ref0": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE1}}",
+    "upload": "image"
+   }
+  },
+  "ref1": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE2}}",
+    "upload": "image"
+   }
+  },
+  "ref2": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE3}}",
+    "upload": "image"
+   }
+  },
+  "ref3": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE4}}",
+    "upload": "image"
+   }
+  },
+  "ref4": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE5}}",
+    "upload": "image"
+   }
+  },
+  "ref5": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE6}}",
+    "upload": "image"
+   }
+  },
+  "ref6": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE7}}",
+    "upload": "image"
+   }
+  },
+  "ref7": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE8}}",
+    "upload": "image"
+   }
+  },
+  "ref8": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "{{IMAGE9}}",
+    "upload": "image"
+   }
+  }
+ }
+}

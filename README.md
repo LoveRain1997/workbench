@@ -33,42 +33,45 @@ projects/      用户项目数据（不入库）
 docs/          设计文档索引（docs/README.md）
 ```
 
-## 快速开始
+## 快速开始（分发版：三步走）
 
 ### 0. 环境要求
-- Windows（其他平台未验证）；NVIDIA GPU（生成需要）
-- Python 3.12+（后端）；Node.js 18+（前端构建）
 
-### 1. 配置 LLM
-编辑 `backend/config/llm.yaml`（或启动后在「设置」页填）：
+- **Windows 10/11**；NVIDIA GPU（真正出图/出视频需要，仅跑 LLM 五阶段不需要）
+- 已 clone 本仓库（或下载 zip 解压）；**不需要**预装 Python——`install.bat` 会下载便携版到 `services/runtime/python/`
+- Node.js 18+ **仅前端构建需要**：有 Node 就自动 `npm install + build`；没有也能启动（会提示你装 Node 或直接用已构建好的 `site/dist`）
+- 一个 OpenAI 兼容的 LLM API（五阶段流水线用）
 
-```yaml
-providers:
-  - id: p01
-    name: 我的LLM
-    base_url: https://api.example.com/v1
-    api_key: sk-xxxx          # 只存本地，永不回显/入库
-    model: your-model
-```
+### 1. 一键安装（依赖 + 配置模板）
 
-五阶段全部需要 LLM。未配置时执行流水线会报 `[CONFIG]` 并引导到设置页。
+双击 **`install.bat`**。它自动做四件事：
 
-### 2. 构建 + 启动
+| 步骤 | 内容 |
+|---|---|
+| 1/4 | 从 `*.example` 模板创建本地配置（`backend/config/llm.yaml`、`config/engine-mode.yaml`、`config/server-settings.yaml`）——**从不覆盖已有真值** |
+| 2/4 | 下载便携 Python 3.13.12 + pip（国内镜像，跳过已存在） |
+| 3/4 | `pip install -r backend/requirements.txt`（后端依赖）。**媒体服务的 torch 全家桶不在这里**——走第 2 节的服务路线 |
+| 4/4 | 有 Node 则 `npm install + npm run build` 产出 `site/dist`（前端构建产物） |
 
-```bash
-# 前端构建（改动 site/ 后需重新 build）
-cd site && npm install && npm run build && cd ..
+可选：`install.bat desk` 额外装 Electron 桌面壳依赖。
 
-# 启动后端（托管前端构建产物 + API）
-python backend/api.py
-# 或双击 run_backend.bat（无窗口）
+### 2. 配置 LLM 与生成引擎
 
-# 打开 http://127.0.0.1:9100
-```
+**LLM（必须）**：启动后到「设置」页填 provider（base_url / api_key / model），或直接编辑 `backend/config/llm.yaml`（模板见 `backend/config/llm.yaml.example`）。密钥只存本地、永不入库。未配置时流水线报 `[CONFIG]` 并引导到设置页。
 
-生成能力（生图/视频服务）由后端 supervisor **按需拉起**，空闲自动卸载显存——进程不在是常态。
+**生成引擎（出图/视频才需要）**，二选一：
 
-### 3. 跑第一个项目
+- **comfyapi（推荐，默认）**：`config/engine-mode.yaml` 保持 `mode: comfyapi`，自己启动一个 ComfyUI，`base_url` 指向它（默认 `http://127.0.0.1:8188`）。此时本仓库的媒体服务依赖**不用装**——Req2VA 这类工作流直接提交给外部 CF。
+- **local（内嵌服务）**：把 `config/engine-mode.yaml` 改成 `mode: local`，由后端 supervisor 按需拉起 `services/h3-image-service`（8121）/ `services/h3-video-service`（8122）。这需要 GPU 且要装内嵌运行时：`services/runtime/python/` 需自备含 torch 的 Python 环境（分发包不含模型权重与 torch  wheels；依赖清单见 `services/h3-image-service/requirements.txt` 与 `vendor/requirements.txt`）。空闲 300s 自动卸显存——**服务进程不在是常态，不是崩溃**。
+- 模型权重不入库：`models/` 是本机模型仓的 junction，设置页「模型设置」可改指向。
+
+### 3. 启动
+
+双击 **`打开工作台.bat`**（无黑窗，后端没起会拉起 + 自动开浏览器）；停止用 `退出工作台.bat`。访问 **http://127.0.0.1:9100**（后端直接托管 site/dist，不需要 vite）。
+
+> 源码开发者：改了 `site/` 后需重跑 `cd site && npm run build`；后端 `python backend/api.py`。CLI 与 AI agent 接入见下节。
+
+### 4. 跑第一个项目
 
 界面：新建项目（名称 + 小说 txt）→ 流水线逐阶段「生成」→ 完成后进「导演台」生成资产图/分镜宫格/视频。
 
@@ -150,6 +153,7 @@ python backend/cli.py project status 我的项目 --json
 
 ## 仓库说明
 
+- **发布边界**：源码 + 配置模板 + 前端源码入库；LLM 密钥、用户项目（`projects*/`）、生成产物（`output/`）、模型权重（`models/`）、内嵌 Python 运行时（`services/runtime/`）、前端构建产物（`site/dist/`）、node_modules 均**不入库**。新用户按上面「一键安装」三步补齐依赖与配置即可。
 - `projects/`、`projects_backup/`、`backend/config/llm.yaml`（密钥）、`output/`、日志与临时产物均不入库（见 `.gitignore`）。
 - `services/*/vendor/` 内嵌 ComfyUI 内核（GPL-3.0）：分发时需遵守其开源义务；vendor 关键文件有指纹守卫（`backend/tests/test_vendor_bridge.py`），CF 升级不同步会红灯。
 - 测试：`cd backend && python -m pytest`（质量门/导出导入/契约回归）。

@@ -133,14 +133,21 @@
           <div class="ad-k">refs 参考清单
             <span class="ad-dim">出图时由服务端按有图资产自动注入（场景 → 人物 → 道具），与提示词 Picture 声明对位</span>
           </div>
-          <div class="ad-refs" v-if="(ctx.asset.refs || []).length">
-            <el-tag v-for="r in ctx.asset.refs" :key="r" size="small" effect="plain" style="margin:0 6px 6px 0">@{{ r }}</el-tag>
+          <!-- 2026-11-30 用户定案：refs 渲染为带缩略图 chip——一眼看清本段宫格引用了哪些图 -->
+          <div class="ad-refs" v-if="gridRefChips.length">
+            <span v-for="r in gridRefChips" :key="r.key" class="ref-chip" :class="{ miss: !r.file }"
+                  :title="r.file ? (r.kindLabel + '参考图 · ' + r.label) : '该引用当前没有设定图（出图前先生成）'">
+              <img v-if="r.file" :src="mediaUrl(store.pid, r.file)" loading="lazy" :alt="r.label">
+              <span v-else class="ref-chip-ph">无图</span>
+              <span class="ref-chip-kind">{{ r.kindLabel }}</span>
+              <span class="ref-chip-name">{{ r.label }}</span>
+            </span>
           </div>
           <div class="ad-k" style="margin-top:8px">出图提示词全文
-            <span class="ad-dim">全局模板 + 本段剧情/panel 计划程序拼装——与批量出图完全同源，逐段不手编</span>
+            <span class="ad-dim">全局模板 + 本段剧情/panel 计划程序拼装——资产名自动渲染为带图 @ 引用块（虚线，底稿不变、复制即原文）</span>
           </div>
-          <el-input v-model="promptEdit.positive" type="textarea" :rows="14" :disabled="demo"
-                    placeholder="本段还没有可拼装的出图提示词（分镜剧情为空）" />
+          <MentionEditor v-model="promptEdit.positive" :pid="store.pid" :pool="gridPool" :min-height="300"
+                         placeholder="本段还没有可拼装的出图提示词（分镜剧情为空）" />
         </template>
         <template v-else>
           <div class="ad-k">positive</div>
@@ -252,6 +259,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, req, mediaUrl, notifyError } from '../../api'
 import { projectStore as store, library, refreshLibraryQuiet, restoreAssetVersion } from '../../store/project'
+import MentionEditor from './MentionEditor.vue'
 
 const emit = defineEmits(['generate', 'changed'])
 
@@ -345,6 +353,58 @@ function charName(cid) {
   const hit = library.characters.find(x => x.id === cid || x.name === cid)
   return hit ? hit.name : cid
 }
+
+/* ---------- 宫格 @ 引用（2026-11-30 用户定案：提示词编辑器富文本化） ----------
+ * gridPool = 本段宫格实际引用的有图资产（场景 → 人物 → 道具，与服务端注入顺序一致）
+ * ——传入 MentionEditor 后，提示词里出现的资产名自动渲染为带缩略图 @ 引用块，
+ * 不改底稿（serialize 还原原名，复制/保存即原文）。
+ * gridRefChips = refs 清单（后端 _ref_names，"场景/S01" 前缀格式）→ 带图 chip 渲染，
+ * 没图的引用诚实标「无图」。 */
+const GRID_KIND_LABEL = { character: '角色', scene: '场景', prop: '道具' }
+function _findAsset(kind, key) {
+  const list = kind === 'scene' ? library.scenes
+    : kind === 'character' ? library.characters : library.props
+  return (list || []).find(x => x.id === key || x.name === key) || null
+}
+function _imgOf(hit) { return (hit && hit.image && hit.image.file) || '' }
+const gridPool = computed(() => {
+  const c = ctx.value
+  if (!c || c.type !== 'grid') return []
+  const a = c.asset
+  const out = []
+  const push = (kind, hit) => {
+    if (!hit) return
+    const file = _imgOf(hit)
+    if (!file) return
+    out.push({ kind, label: hit.name || hit.id, id: hit.id || '', file,
+               key: kind + ':' + (hit.id || hit.name) })
+  }
+  if (a.sceneId) push('scene', _findAsset('scene', a.sceneId))
+  for (const cid of (a.characters || [])) push('character', _findAsset('character', cid))
+  for (const prid of (a.props || [])) push('prop', _findAsset('prop', prid))
+  return out
+})
+const gridRefChips = computed(() => {
+  const c = ctx.value
+  if (!c || c.type !== 'grid') return []
+  const out = []
+  for (const raw of (c.asset.refs || [])) {
+    const s = String(raw)
+    const isScene = s.startsWith('场景/')
+    // 后端场景引用名双层前缀："场景/scene S01"（seg_ref_plan 产物）——
+    // 剥掉外层"场景/"后还要剥内层"scene "才能按 id（S01）/名匹配到场景资产
+    let key = (isScene ? s.slice(3) : s).replace(/^scene\s+/i, '').trim()
+    const kind = isScene ? 'scene'
+      : _findAsset('character', key) ? 'character'
+      : _findAsset('prop', key) ? 'prop' : (isScene ? 'scene' : 'character')
+    const hit = _findAsset(kind, key)
+    out.push({ key: s,
+               label: (hit && (hit.name || hit.id)) || key,
+               kindLabel: GRID_KIND_LABEL[kind] || kind,
+               file: _imgOf(hit) })
+  }
+  return out
+})
 
 /* ---------- ② 设定与字段补全（白名单 · assetPatch） ---------- */
 /* 与后端 _PATCH_FIELDS 一一对应：结构键（image/history/anchors/usage）不在其中，改不动也不会被破坏。
@@ -729,7 +789,31 @@ function shortFile(f) {
 }
 .ad-dim { font-size: 11.5px; font-weight: 400; color: var(--el-text-color-placeholder); }
 .ad-k { font-size: 11px; letter-spacing: 1px; color: var(--el-text-color-placeholder); margin-bottom: 4px; }
-.ad-refs { margin: 4px 0 2px; }
+.ad-refs { margin: 4px 0 2px; display: flex; flex-wrap: wrap; align-items: center; }
+/* refs 带图 chip（2026-11-30）：一眼看清宫格引用了哪些设定图 */
+.ref-chip {
+  display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 6px 0;
+  padding: 2px 8px 2px 3px; border-radius: 999px; font-size: 11.5px;
+  border: 1px solid var(--el-border-color); background: var(--el-bg-color-overlay);
+  color: var(--el-text-color-primary); line-height: 18px; height: 24px;
+  user-select: none; vertical-align: middle;
+}
+.ref-chip img {
+  width: 18px; height: 18px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+  background: var(--el-fill-color);
+}
+.ref-chip .ref-chip-ph {
+  width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 8.5px; color: var(--el-color-danger);
+  border: 1px dashed var(--el-color-danger); background: rgba(220, 38, 38, 0.06);
+}
+.ref-chip .ref-chip-kind {
+  font-size: 9.5px; color: var(--el-text-color-secondary);
+  border: 1px solid var(--el-border-color-lighter); border-radius: 3px; padding: 0 3px;
+}
+.ref-chip .ref-chip-name { font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-chip.miss { border-style: dashed; color: var(--el-text-color-secondary); }
 .ad-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ad-name { font-size: 16px; font-weight: 700; color: var(--el-text-color-primary); }
 .ad-id {

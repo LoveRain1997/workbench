@@ -67,8 +67,12 @@ def collect_ref_images_b64(image_paths, *, max_images: int = 4, max_px: int = 76
 def enhance_prompt_sync(*, prompt: str, task_type: str = "h3_segment",
                         image_paths=None, provider: dict | None = None,
                         language: str = "English",
-                        max_images: int = 4) -> tuple:
-    """增强入口：返回 (enhanced_prompt, error)。失败不静默——error 非空时调用方决策。"""
+                        max_images: int = 4, qa_loop: bool = True) -> tuple:
+    """增强入口：返回 (enhanced_prompt, error)。失败不静默——error 非空时调用方决策。
+
+    2026-12-01 QA 回环（吸收官方 H3 契约）：改写 → 确定性 QA → 有 error 则带问题
+    清单做**一次**修复改写 → 复核；复核仍不过诚实报错（不静默用原文顶替）。
+    建议级（advisory）只随结果记日志，不阻断生成。"""
     if not (prompt or "").strip():
         return None, "空提示词无可增强"
     tpl = TEMPLATES.get(task_type)
@@ -84,30 +88,56 @@ def enhance_prompt_sync(*, prompt: str, task_type: str = "h3_segment",
     if not base_url or not model:
         return None, "LLM 档案未配置（base_url/model 为空）"
 
-    # GLM/OpenAI 兼容 chat completions；有图走 vision content 数组，无图纯文本
-    import urllib.request
-    user_content = [{"type": "text", "text": prompt}]
-    for b64 in images:
-        user_content.append({"type": "image_url",
-                             "image_url": {"url": b64}})
-    body = json.dumps({"model": model, "stream": False,
-                       "messages": [{"role": "system", "content": system},
-                                    {"role": "user", "content": user_content}],
-                       "max_tokens": 4096}).encode("utf-8")
-    req = urllib.request.Request(
-        base_url + "/chat/completions", data=body, method="POST",
-        headers={"Content-Type": "application/json",
-                 **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
-    import urllib.error
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
-        if not (text or "").strip():
-            return None, "增强返回为空"
-        return text.strip(), None
-    except Exception as e:  # noqa: BLE001
-        return None, f"增强请求失败：{type(e).__name__}: {e}"
+    def _chat(sys_text: str, user_text: str) -> tuple:
+        # GLM/OpenAI 兼容 chat completions；有图走 vision content 数组，无图纯文本
+        import urllib.request
+        user_content = [{"type": "text", "text": user_text}]
+        for b64 in images:
+            user_content.append({"type": "image_url",
+                                 "image_url": {"url": b64}})
+        body = json.dumps({"model": model, "stream": False,
+                           "messages": [{"role": "system", "content": sys_text},
+                                        {"role": "user", "content": user_content}],
+                           "max_tokens": 4096}).encode("utf-8")
+        req = urllib.request.Request(
+            base_url + "/chat/completions", data=body, method="POST",
+            headers={"Content-Type": "application/json",
+                     **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
+            if not (text or "").strip():
+                return None, "增强返回为空"
+            return text.strip(), None
+        except Exception as e:  # noqa: BLE001
+            return None, f"增强请求失败：{type(e).__name__}: {e}"
+
+    text, err = _chat(system, prompt)
+    if err:
+        return None, err
+    if not qa_loop:
+        return text, None
+    from pipeline import h3_prompt_qa as _qa
+    issues = [i for i in _qa.check_prompt(text) if i["severity"] == "error"]
+    if not issues:
+        for i in _qa.check_prompt(text):
+            if i["severity"] == "advisory":
+                log.info("增强 QA 建议（不阻断）：%s %s", i["code"], i["message"])
+        return text, None
+    detail = "\n".join(f"- {i['code']}: {i['message']}" for i in issues[:8])
+    repair_sys = (system + "\n\n【修复任务】上一轮改写触发了 H3 确定性 QA 错误。只修正列出的问题，"
+                  "其余内容（台词、参考标签、时间码、六段字段）保持原样；不要重写整段风格。")
+    fixed, err2 = _chat(repair_sys,
+                        "以下是上一轮改写结果和必须修复的 QA 问题：\n\n"
+                        + text + "\n\n【QA 问题】\n" + detail)
+    if err2:
+        return None, f"增强 QA 修复请求失败：{err2}（原草稿不静默采用）"
+    again = [i for i in _qa.check_prompt(fixed) if i["severity"] == "error"]
+    if again:
+        codes = ", ".join(i["code"] for i in again[:6])
+        return None, f"增强 QA 复核未过：{codes}（原草稿不静默采用）"
+    return fixed, None
 
 
 def enhance_or_raise(*, prompt: str, task_type: str = "h3_segment", image_paths=None,

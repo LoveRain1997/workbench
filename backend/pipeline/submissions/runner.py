@@ -401,7 +401,8 @@ def _derive_h3_shots(root: Path, board: dict, script: dict | None, style: str) -
                 "soundscape": str(seg.get("soundscape") or ""),
                 "music": str(seg.get("music") or ""),
                 # Rev.3.1：参考声明行 + Subject 槽位（roster ∪ 说话人；Picture=现存文件注入位次）
-                "referenceLine": sbf.h3_reference_line(scene_names, char_names, style_names),
+                "referenceLine": sbf.h3_reference_line(scene_names, char_names, style_names,
+                                                       grid_name=sbf.grid_ref_name(root, seg)),
                 "subjects": slots_doc["slots"],
                 # 参考归类（通用）：构图/动作截图只抽文字约束——禁止为其建 Subject/Picture
                 "referenceNotes": [

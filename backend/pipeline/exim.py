@@ -288,7 +288,7 @@ def _pending_items(root: Path, cfg: dict, cast: dict | None, art: dict | None,
                 # 段级宫格（2026-11-30 关键帧退役）：提示词由全局模板 + 分镜内容
                 # 在生成端组装（铁律在 bundle.grid_template）——这里给导演摘要
                 cuts = [c for c in seg.get("cuts", []) if isinstance(c, dict)]
-                brief = " / ".join((c.get("frame") or c.get("action") or "").strip()
+                brief = " / ".join((c.get("frameBrief") or c.get("frame") or c.get("action") or "").strip()
                                    for c in cuts[:3])[:200]
                 pending.append({"type": "grid", "id": seg.get("id", ""),
                                 "prompt": brief, "negative": "worst quality, blurry",

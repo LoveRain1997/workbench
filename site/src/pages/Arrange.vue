@@ -597,6 +597,13 @@
                             {{ benchSel.gridImage ? '该段已有宫格图' : '没有 · 直接生成视频不需要它' }}</el-tag>
                           <el-button size="small" type="info" plain
                                      @click="openCardFirstFrame(benchSel)">生成分镜宫格图</el-button>
+                          <!-- 宫格图视频参考开关（2026-12-01）：使用=出视频把宫格图殿后注入为构图锚点 -->
+                          <el-button v-if="benchSel.gridImage" size="small"
+                                     :type="benchSel.gridUse ? 'success' : 'warning'" plain
+                                     :disabled="gridUseBusy === benchSel.id"
+                                     @click="toggleGridUse(benchSel)">
+                            {{ gridUseBusy === benchSel.id ? '切换中…'
+                               : (benchSel.gridUse ? '出视频：使用宫格图 ✓' : '出视频：未使用宫格图') }}</el-button>
                         </div>
                         <div v-if="benchSel.gridImage" class="ref-thumb-row">
                           <span class="dim-note ref-thumb-t">分镜宫格图</span>
@@ -1526,8 +1533,26 @@ function shotRowCls(sh) {
     || (activeBeat.value != null && (beatClaims.value[activeBeat.value] || []).some(s => s.key === sh.key))
   return { 'is-hot': hot }
 }
-function onBeatClick(i) { activeBeat.value = activeBeat.value === i ? null : i }
-function onShotClick(sh) { activeShot.value = activeShot.value === sh.key ? null : sh.key }
+function scrollCol(sel, el) {
+  /* 容器内居中滚动（不用 scrollIntoView——它会把整页也滚走） */
+  const c = document.querySelector(sel)
+  if (!c || !el) return
+  const delta = el.getBoundingClientRect().top - c.getBoundingClientRect().top
+  const target = c.scrollTop + delta - c.clientHeight / 2 + el.clientHeight / 2
+  c.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
+}
+function onBeatClick(i) {
+  activeBeat.value = activeBeat.value === i ? null : i
+  if (activeBeat.value == null) return
+  const first = (beatClaims.value[i] || [])[0]          // 点节拍 → 右侧首个对应镜头自动定位
+  if (first) scrollCol('.script-block .shot-scroll', document.getElementById('shotrow-' + first.key))
+}
+function onShotClick(sh) {
+  activeShot.value = activeShot.value === sh.key ? null : sh.key
+  if (activeShot.value == null) return
+  const first = (shotClaims(sh) || [])[0]               // 点镜头 → 左侧首个对应节拍自动定位
+  if (first) scrollCol('.script-block .flow-list', document.getElementById('beatrow-' + first.idx))
+}
 function focusShot(key) {
   activeShot.value = key
   const el = document.getElementById('shotrow-' + key)
@@ -2682,6 +2707,21 @@ function fillSpecDraft() {
     specActiveRule.value = Object.keys(specRules.value)[0] || ''
   }
 }
+/* 宫格图视频参考开关（2026-12-01）：两态按钮——使用=视频参考殿后注入宫格图（构图锚点） */
+const gridUseBusy = ref('')
+async function toggleGridUse(sh) {
+  if (gridUseBusy.value) return
+  gridUseBusy.value = sh.id
+  try {
+    const r = await api.gridUse(pid.value, sh.id, !sh.gridUse)
+    sh.gridUse = !!r.use
+    ElMessage.success(r.use
+      ? `E 段宫格图将在出视频时作为构图参考注入（${sh.id}）`
+      : `已切换为未使用——出视频不再带宫格图（${sh.id}）`)
+  } catch (e) { ElMessage.error(e?.message || '切换失败') }
+  finally { gridUseBusy.value = '' }
+}
+
 async function openSpec() {
   specVisible.value = true
   specState.phase = 'loading'
@@ -2804,7 +2844,7 @@ watch(() => store.pid, async (v) => {
 </script>
 
 <style scoped>
-.arr-page { max-width: 1560px; }
+.arr-page { max-width: none; }   /* 2026-11-30 用户反馈「右侧留白太多」：去掉 1560px 帽子，正文列 1fr 自动吃满 */
 .proj-pick { width: 200px; }
 .inline-note { margin-left: 8px; }
 .run-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--el-color-warning); }
@@ -3022,9 +3062,9 @@ watch(() => store.pid, async (v) => {
 .budget-fill.bf-warn { background: linear-gradient(90deg, #D97706, #FBBF24); }
 .budget-fill.bf-bad { background: linear-gradient(90deg, #DC2626, #F87171); }
 
-.script-cols { display: grid; grid-template-columns: minmax(250px, 5fr) minmax(0, 7fr); gap: 12px; align-items: start; }
+.script-cols { display: grid; grid-template-columns: minmax(250px, 5fr) minmax(0, 7fr); gap: 12px; align-items: stretch; }
 .col-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--el-text-color-regular); margin-bottom: 7px; font-weight: 700; }
-.flow-list { display: flex; flex-direction: column; gap: 5px; max-height: 560px; overflow: auto; padding-right: 4px; }
+.flow-list { display: flex; flex-direction: column; gap: 5px; max-height: calc(100vh - 330px); min-height: 320px; overflow: auto; padding-right: 4px; }
 .flow-row {
   display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 8px; cursor: pointer;
   border: 1px solid transparent; background: var(--el-fill-color-lighter);
@@ -3056,7 +3096,7 @@ watch(() => store.pid, async (v) => {
 .unclaimed-chip { font-size: 10.5px; color: var(--el-text-color-placeholder); border: 1px dashed var(--el-border-color); border-radius: 4px; padding: 0 5px; line-height: 1.7; }
 .dup-chip { flex: 0 0 auto; }
 
-.shot-scroll { max-height: 560px; overflow: auto; padding-right: 4px; }
+.shot-scroll { max-height: calc(100vh - 330px); min-height: 320px; overflow: auto; padding-right: 4px; }
 .shot-table { display: flex; flex-direction: column; gap: 4px; }
 .shot-thead, .shot-row {
   display: grid; grid-template-columns: 96px 72px 54px 92px 108px minmax(180px, 1fr) 84px 84px;
@@ -3135,14 +3175,14 @@ watch(() => store.pid, async (v) => {
 /* ---- 分镜页签主画布（Rev.3.0）：视频段大卡纵向堆叠 / 检查器 / 场次时间轴 ---- */
 .bench-empty { background: var(--el-bg-color-overlay); border: 1px dashed var(--el-border-color); border-radius: 10px; }
 .bench-empty.wb-empty { padding: 30px 18px; }
-.bench-cols { display: grid; grid-template-columns: 236px minmax(420px, 1fr) minmax(400px, 460px); gap: 10px; align-items: start; }
-.bench-cols.no-nav { grid-template-columns: minmax(420px, 1fr) minmax(400px, 460px); }
+.bench-cols { display: grid; grid-template-columns: 236px minmax(420px, 1fr) minmax(400px, 30%); gap: 10px; align-items: start; }
+.bench-cols.no-nav { grid-template-columns: minmax(420px, 1fr) minmax(400px, 30%); }
 .bench-cols.no-insp { grid-template-columns: 236px minmax(420px, 1fr); }
 .bench-cols.no-nav.no-insp { grid-template-columns: minmax(420px, 1fr); }
 /* 1280 级别：收紧导航/检查器下限（验收标准 §响应式） */
 @media (max-width: 1440px) {
-  .bench-cols { grid-template-columns: 210px minmax(380px, 1fr) minmax(360px, 420px); }
-  .bench-cols.no-nav { grid-template-columns: minmax(380px, 1fr) minmax(360px, 420px); }
+  .bench-cols { grid-template-columns: 210px minmax(380px, 1fr) minmax(360px, 30%); }
+  .bench-cols.no-nav { grid-template-columns: minmax(380px, 1fr) minmax(360px, 30%); }
   .bench-cols.no-insp { grid-template-columns: 210px minmax(380px, 1fr); }
 }
 

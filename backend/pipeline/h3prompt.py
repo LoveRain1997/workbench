@@ -142,6 +142,19 @@ def program_gate(doc: dict, *, root, docs: dict, strict: bool = True) -> list[st
             issues.append(f"{sid} 六段字段缺失或顺序不对"
                           "（subject_definitions → summary → retention_analysis → detailed_description "
                           "→ overall_soundscape → non_diegetic_music）")
+        # 官方 H3 契约 QA（2026-12-01 吸收；只接新增错误码，现有字段/段数检查不重复）
+        try:
+            from pipeline import h3_prompt_qa as _qa
+            _dur = sum(float(c.get("seconds") or 0) for c in cuts)
+            _new = _qa.check_prompt(prompt, duration=_dur or None, shot_count=len(cuts))
+            _codes = {"non_monotonic_timecodes", "duration_budget",
+                      "h3_duplicate_definition", "h3_speaker_in_retention",
+                      "h3_retention_marker", "h3_cutoff_misplaced"}
+            for _it in _new:
+                if _it["severity"] == "error" and _it["code"] in _codes:
+                    issues.append(f"{sid} H3 QA · {_it['code']}：{_it['message']}")
+        except Exception:                                  # noqa: BLE001 —— QA 门失效不阻塞主流程
+            pass
         ep_no = seg["_ep"]
         if ep_no not in beats_cache:
             beats_cache[ep_no] = sbf._script_beats(script, ep_no)
@@ -167,7 +180,8 @@ def program_gate(doc: dict, *, root, docs: dict, strict: bool = True) -> list[st
         slots_doc = _rr.attach_style_slots(slots_doc, root)
         style_names = _rr.style_names_of(slots_doc)
         cast_by_name = {c.get("name"): c for c in cast.get("characters", []) if isinstance(c, dict)}
-        rebuilds = [("参考声明行", sbf.h3_reference_line(scene_names, char_names, style_names), 0),
+        rebuilds = [("参考声明行", sbf.h3_reference_line(scene_names, char_names, style_names,
+                                                     grid_name=sbf.grid_ref_name(root, seg)), 0),
                     ("subject_definitions", sbf._subject_definitions(slots_doc), 1),
                     ("retention_analysis", sbf._retention_analysis(slots_doc), 1)]
         # 声线行重建：优先 seg._speakers（程序拼装路径）；缺则从剧本+cast 重建（h3_prompt 路径）
@@ -282,7 +296,8 @@ def _rebuild_program_regions(root: Path, seg: dict, script, prompt: str) -> str 
                                           name_by_id=name_by_id)
     slots_doc = _rr.attach_style_slots(slots_doc, root)
     style_names = _rr.style_names_of(slots_doc)
-    new_decl = sbf.h3_reference_line(scene_names, char_names, style_names)
+    new_decl = sbf.h3_reference_line(scene_names, char_names, style_names,
+                                     grid_name=sbf.grid_ref_name(root, seg))
     new_subj = sbf._subject_definitions(slots_doc)
     new_ret = sbf._retention_analysis(slots_doc)
 

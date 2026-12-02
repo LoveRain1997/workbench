@@ -195,6 +195,17 @@ export const api = {
   engineSelfCheck: (patch) => req('/api/settings/engine-selfcheck',
     { method: 'POST', body: JSON.stringify(patch) }),
   engineWorkflow: (kind) => req(`/api/engine/workflow/${kind}/export`),
+  // 导入自定义工作流（用户改好的 API 格式图，占位符契约）
+  customWorkflowStatus: (kind) => req(`/api/engine/custom-workflow/${kind}`),
+  saveCustomWorkflow: (kind, workflowText) => req(`/api/engine/custom-workflow/${kind}`,
+    { method: 'PUT', body: JSON.stringify({ workflow_text: workflowText }) }),
+  deleteCustomWorkflow: (kind) => req(`/api/engine/custom-workflow/${kind}`, { method: 'DELETE' }),
+  // ComfyUI 自动拉起（comfyapi 模式不用先手动开 CF）
+  comfyLauncher: () => req('/api/engine/comfy-launcher'),
+  saveComfyLauncher: (patch) => req('/api/engine/comfy-launcher',
+    { method: 'PUT', body: JSON.stringify(patch || {}) }),
+  comfyLauncherStart: () => req('/api/engine/comfy-launcher/start', { method: 'POST' }),
+  comfyLauncherStop: () => req('/api/engine/comfy-launcher/stop', { method: 'POST' }),
   resetModelPlan: (kind, plan) => req('/api/settings/models/reset-plan',
     { method: 'POST', body: JSON.stringify({ kind, plan }) }),
   initModelDirs: (patch) => req('/api/settings/models/init-dirs',
@@ -392,6 +403,7 @@ export const api = {
       ...(opts.prevShot ? { prev_shot: opts.prevShot } : {}),
       seed: (opts.seed ?? null) === '' ? null : (opts.seed ?? null),
       prompt: (opts.prompt || '').trim() || null,   // 空 = 默认（h3-prompt.json > promptEn/action）
+      video_workflow: opts.workflow || null,        // 工作流档案（''=跟随设置默认）
     }),
   }),
   // ---- 切级生成（2026-11-29，docs/CUT-LEVEL-GENERATION-DESIGN.md） ----
@@ -407,6 +419,7 @@ export const api = {
       chain: !!opts.chain,
       seed: (opts.seed ?? null) === '' ? null : (opts.seed ?? null),
       prompt: (opts.prompt || '').trim() || null,
+      video_workflow: opts.workflow || null,        // 工作流档案（''=跟随设置默认）
     }),
   }),
   // 段重拼（纯 ffmpeg）：全部切产物齐才可调
@@ -424,6 +437,7 @@ export const api = {
       chain: opts.chain !== false,
       concat: !!opts.concat,
       lowvram: !!opts.lowvram,
+      video_workflow: opts.workflow || null,        // 工作流档案（''=跟随设置默认）
     }),
   }),
   // H3 单镜提示词：GET 预填（含 edited 标记）/ PUT 保存为该镜默认（h3-prompt.json 持久化，
@@ -436,6 +450,11 @@ export const api = {
     { method: 'PUT', body: JSON.stringify(patch) }),
   // 视频工作流 plan 清单（多工作流 2026-11-29）：engine/ 下 .json
   videoPlans: () => req('/api/media/videoplans'),
+  // 工作流档案（2026-12-01）：清单+通用默认（设置页） / 设置通用默认
+  workflowProfiles: () => req('/api/engine/workflow-profiles'),
+  setWorkflowDefault: (kind, id) => req('/api/engine/workflow-defaults', {
+    method: 'PUT', body: JSON.stringify({ kind, id }),
+  }),
   // 批量「中文视频提示词 → H3 英文提示词」：单 job 逐镜串行（shot_ids 缺省=全部未生成镜；断点续跑跳过已完成）
   h3PromptBatch: (pid, shotIds = [], force = false) =>
     req(`/api/h3prompt/${encodeURIComponent(pid)}/batch-generate`,
@@ -531,6 +550,11 @@ export const api = {
   // 选集时带 ep 参数按需 refetch（后端只为该集展开 scenes 树）
   arrangeContext: (pid, ep) =>
     req(`/api/arrange/${encodeURIComponent(pid)}/context` + (ep != null ? `?ep=${Number(ep)}` : '')),
+  // 宫格图视频参考开关（2026-12-01：使用/未使用两态，导演台与资料库两处入口）
+  gridUse: (pid, sid, use) =>
+    req(`/api/storyboard/${encodeURIComponent(pid)}/${encodeURIComponent(sid)}/grid-use`, {
+      method: 'POST', body: JSON.stringify({ use: !!use }),
+    }),
   // ============ 阶段产物历史版本（storyboard.json 段编辑写前快照——检查器「查看历史版本」入口） ============
   // GET → {history:[{file, ts, size}]}（新→旧，每阶段滚动保留 5 份）
   historyList: (pid, stage) =>

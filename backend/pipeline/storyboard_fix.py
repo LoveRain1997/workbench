@@ -121,8 +121,23 @@ SHOT_SIZE_EN = {"extreme-wide": "Extreme wide shot", "wide": "Wide shot",
                 "medium": "Medium shot", "close": "Close-up", "extreme-close": "Extreme close-up"}
 
 
+def grid_ref_name(root, seg) -> str | None:
+    """段 → 宫格图作为视频参考的声明名（seg.gridUse=True 且宫格图现存 → 段 id）。
+
+    2026-12-01 用户定案「分镜宫格图有时只是参考」：分镜宫格图不强制进视频参考——
+    按段 gridUse 开关决定；注入殿后（场景→人物→风格→宫格），声明行同步编号。"""
+    try:
+        f = str(seg.get("gridImage") or "")
+        if f and bool(seg.get("gridUse")) and (Path(root) / f).is_file():
+            return str(seg.get("id") or "")
+    except Exception:                                      # noqa: BLE001
+        pass
+    return None
+
+
 def h3_reference_line(scene_names: list, char_names: list,
-                      style_names: list | None = None) -> str:
+                      style_names: list | None = None,
+                      grid_name: str | None = None) -> str:
     """参考声明行：Picture 编号 ↔ 场景/人物/风格三层权威。
 
     编号规则与引擎张量顺序严格一致（Ref2VA 分支）：
@@ -149,6 +164,10 @@ def h3_reference_line(scene_names: list, char_names: list,
                      f"logic, material rendering and mood; it must NOT contribute any recognizable "
                      f"person, face, hairstyle, wardrobe, object, architecture, composition, "
                      f"camera angle, pose or action)")
+    if grid_name:
+        n += 1
+        items.append(f"Picture {n}: storyboard composition reference of segment {grid_name} "
+                     f"(panel composition, character staging and spatial relationships follow this sheet)")
     if not items:
         # 无任何参考图（设定图未生成）时的诚实降级——锚定语义由 subject_definitions 承担
         return ("Reference images for the target video — no reference images are attached to "
@@ -250,7 +269,14 @@ def _clean_desc(text) -> str:
     d = re.sub(r"<d>[\s\S]*?</d>", " ", str(text or ""))
     d = re.sub(r"</?d>", " ", d)
     d = re.sub(r"\[\s*(?:Shot|镜头)\s*\d+\s*\]", " ", d, flags=re.IGNORECASE)
-    return re.sub(r"\s+", " ", d).strip().strip('"“”').lstrip(" :：")
+    # 旧契约零信息模板句（2026-11-30 替罪羊旧导入包实测）：剥掉后剩下的才是真实画面
+    d = _LEGACY_FILLER_RE.sub(" ", d)
+    d = re.sub(r"\s+", " ", d).strip()
+    # 清洗残留的孤立标点（; . / : , 叠连）
+    d = re.sub(r"\s*([;:,])\s*(?=[;:.]|$)", " ", d)
+    d = re.sub(r"\s+\.", ".", d)
+    d = re.sub(r"\s{2,}", " ", d).strip().strip('"“”').lstrip(" :：;,.")
+    return d.rstrip(".")
 
 
 # ---------------------------------------------------------------- LLM 填充 → 归一化
@@ -324,7 +350,7 @@ def _normalize_fill(ep: int, raw: dict, seed_ep: dict) -> list[dict]:
                          "size": str(rc.get("size") or "").strip(),
                          "camera": str(rc.get("camera") or "").strip(),
                          "characters": [str(c).strip() for c in (rc.get("characters") or [])],
-                         "frame": str(rc.get("frame") or "").strip(),
+                         "frame": str(rc.get("frameBrief") or rc.get("frame") or "").strip(),
                          "shot": str(rc.get("shot") or "").strip()}
             for f in ("lens", "cameraPosition", "composition", "eyeline", "focus", "stability"):
                 cut[f] = str(rc.get(f) or "").strip()
@@ -546,6 +572,12 @@ def _retention_analysis(slots: dict) -> str:
     return "\n".join(out)
 
 
+def _collapse_subject_dups(text: str) -> str:
+    """<Subject N> 连续重复坍缩（2026-11-30 替罪羊 E01-02 实证 <Subject 2>×5）：
+    拼装缺陷/旧导入数据的防御层——同一 token 连续出现只保留一处。"""
+    return re.sub(r"(<Subject \d+>)(?:\s+\1)+", r"\1", str(text or ""))
+
+
 def _build_h3_prompt(seg: dict, beats_by_scene: dict[int, list[dict]], root: Path | None = None,
                      only_cut: int | None = None) -> str:
     """官方 Full-reference 六段 h3Prompt（Rev.3.1，程序逐字拼装）。
@@ -643,6 +675,16 @@ def _build_h3_prompt(seg: dict, beats_by_scene: dict[int, list[dict]], root: Pat
                    if b == "continuous_take"
                    else "The video begins with a hard cut from the previous shot.")
             body = f"[Shot 1] {ctx} " + body[len("[Shot 1] "):]
+        # 稳定性枚举进正文（2026-11-30 P0-3：分镜字段有 ≠ H3 拿到——可枚举字段程序直译；
+        # 自由文本字段（lens/eyeline/focus 中文原料）由分镜 LLM 在 desc 内转译，程序不机翻）
+        stab = str(cut.get("stability") or "").strip().lower()
+        _STAB_EN = {"stable": "The camera stays locked and stable.",
+                    "slight-shake": "A slight natural camera shake keeps the framing alive.",
+                    "handheld": "Handheld camera feel with subtle organic movement."}
+        stab_line = _STAB_EN.get(stab)
+        if stab_line and stab_line.lower() not in body.lower():
+            body = f"{body} {stab_line}"
+        said_subjects: set[int] = set()
         for sp, text, _delivery in _cut_dialogues(cut, beats):
             if sp == "VO":
                 body += (f" The narration (VO) says in an off-screen voiceover: "
@@ -650,7 +692,11 @@ def _build_h3_prompt(seg: dict, beats_by_scene: dict[int, list[dict]], root: Pat
             else:
                 subj_n = subj_of.get(sp, fallback_subj)   # 未在 roster 的说话人回落主角位
                 sx = sid_map.get(sp) or sid_map.get(name_by_id.get(sp, sp), "S1")
-                body += (f" <Subject {subj_n}> ({sx}), speaking in [stable voice identity, timbre, "
+                # Subject 锚定每镜每说话人只出现一次——同切多句台词重复 token 会让模型误读
+                # （2026-11-30 替罪羊 E01-02 实证：<Subject 2>×5 连续重复）
+                anchor = f"<Subject {subj_n}> " if subj_n not in said_subjects else ""
+                said_subjects.add(subj_n)
+                body += (f" {anchor}({sx}), speaking in [stable voice identity, timbre, "
                          f"language, accent, and delivery], says: <d>[Chinese] {text}</d>")
         paras.append(body)
     ss = (seg.get("_soundscapeEn") or "N/A").strip()
@@ -664,7 +710,8 @@ def _build_h3_prompt(seg: dict, beats_by_scene: dict[int, list[dict]], root: Pat
     if voice_lines:
         ss = "Character voice consistency — " + "; ".join(voice_lines) + ". " + ss
     mu = (seg.get("_musicEn") or "N/A").strip()
-    prompt_head = (h3_reference_line(scene_names, char_names, style_names)
+    prompt_head = (h3_reference_line(scene_names, char_names, style_names,
+                                     grid_name=grid_ref_name(root, seg))
                    + "\n\n" + _subject_definitions(slots_doc)
                    + f"\n\n{H3_FIELD_SUMMARY} {summary_body}"
                    + "\n\n" + _retention_analysis(slots_doc))
@@ -696,7 +743,7 @@ def _build_h3_prompt(seg: dict, beats_by_scene: dict[int, list[dict]], root: Pat
             _anchor = ""
         if _anchor:
             style_lock = f"\n\n[visual style lock] {_anchor}"
-    prompt_full = prompt_head + tail_txt + style_lock
+    prompt_full = _collapse_subject_dups(prompt_head + tail_txt + style_lock)
     if only_cut is None:
         seg["h3Prompt"] = prompt_full
     return prompt_full
@@ -756,6 +803,30 @@ def build_cut_prompt(root: Path, shot_id: str, cut_idx: int) -> str:
 
 # ---------------------------------------------------------------- 修复后的重拼（结构说了算）
 
+# 旧 per-cut Picture 锚定短语（关键帧时代）已退役：导入包旧 h3Prompt 的正文
+# "<Picture k>" 引用在新参考计划（Picture 1=场景、2+=人物设定图）下必然错位
+# （第 3 切引用 <Picture 3> 而 Picture 3 是某人物设定图）——剥锚定短语与悬挂
+# 引用，锚定语义由参考声明行 + <Subject N> 定义承载（2026-11-30 根治）。
+_LEGACY_ANCHOR_RE = re.compile(
+    r"(?i)(?:the\s+shot\s+anchors?\s+on|anchors?\s+(?:on|to))\s*<Picture\s*\d+>\s*:?\s*")
+_LEGACY_PIC_RE = re.compile(r"(?i)\s*<Picture\s*\d+>\s*[:,]?\s*")
+# 旧契约零信息模板句黑名单（2026-11-30 替罪羊旧导入包实测：每镜一句废话撑满正文）。
+# 与 skill 门 H3_BANNED_PHRASES 同源——程序拼装侧同样不收。
+_LEGACY_FILLER_RE = re.compile(
+    r"(?i)\s*(?:holds the position and carries out the small physical action"
+    r"(?:\s+from the reference frame)?"
+    r"|from the reference frame"
+    r"|a\s+(?:static|fixed)\s+shot\s+holds\s+the\s+frame"
+    r"|the\s+(?:static|fixed)\s+camera\s+holds\s+the\s+frame)\s*")
+
+
+def _strip_legacy_pic_refs(text: str) -> str:
+    """剥正文里退役的 per-cut <Picture k> 锚定（保留其余内容）。"""
+    t = _LEGACY_ANCHOR_RE.sub(" ", str(text or ""))
+    t = _LEGACY_PIC_RE.sub(" ", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
 def _desc_from_prompt(h3: str, k: int, cut: dict) -> str:
     """修复轮把 _desc 弄丢时的兜底：从既有 [Shot k] 段落里剥出描述正文。"""
     m = re.search(re.escape(f"[Shot {k}]") + r"([\s\S]*?)(?=\[Shot \d+\]|\Z" + rf"|{re.escape(H3_FIELD_SOUND)})", h3)
@@ -763,9 +834,15 @@ def _desc_from_prompt(h3: str, k: int, cut: dict) -> str:
         return ""
     body = m.group(1)
     if k >= 2:
-        body = re.sub(r"^\s*At\s+\d{2}:\d{2}\.\d{3},\s*the camera cuts to\s*(?:<Picture \d+>\s*:?\s*)?", "", body)
+        body = re.sub(r"^\s*At\s+\d{2}:\d{2}\.\d{3},\s*(?:the camera cuts to\s*:?\s*)?(?:<Picture \d+>\s*:?\s*)?", "", body)
     body = re.sub(r"<d>[\s\S]*?</d>", " ", body)
+    # 拼装期注入物剥离（2026-11-30 旧导入包实测：speaker 标记与景别短语是拼装时
+    # 加的——留在 _desc 里会被重拼再注入一次，逐字重复）
+    body = re.sub(r"\(\s*S\s*\d+\s*\)[\s\S]*$", " ", body)      # (S1) … says: 台词尾巴
+    # 连续多个（历史重拼逐次注入累积）一并吃掉
+    body = re.sub(r"(?i)^\s*(?:(?:extreme\s+wide|wide|medium|close-up|extreme\s+close-up)(?:\s+shot)?\s*[—-]\s*)+", " ", body)
     body = re.sub(r"\s+The camera executes [A-Za-z ]+\.\s*$", " ", body)
+    body = _strip_legacy_pic_refs(body)
     return _clean_desc(body)
 
 

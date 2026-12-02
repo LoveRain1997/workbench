@@ -230,6 +230,12 @@ def seg_to_shot(root: Path, seg: dict, ep_no: int, max_seconds: float) -> dict:
         "sceneRefs": scene_files,             # Picture 1..k（场景锚点图在前）
         "styleRefs": style_refs,              # attribute_transfer（只转风格不转内容）
         "extractRefs": extract_refs,          # extraction_only 文件名（仅文字约束，不注入）
+        # 2026-12-01 宫格参考开关：分镜宫格图按段 gridUse 决定是否入视频参考
+        # （Rev.3.2 分镜图=构图锚点，注入殿后——场景→人物→风格→宫格；声明行同源）
+        "gridUse": bool(seg.get("gridUse")),
+        "gridRef": (str(seg.get("gridImage"))
+                    if bool(seg.get("gridUse")) and seg.get("gridImage")
+                    and (root / str(seg.get("gridImage"))).is_file() else None),
         "sceneNames": scene_names,            # Picture 1..k（场景锚点在前）
         "charNames": char_names,              # Picture k+1..（人物锚点，主角在前）
         "visualGuidance": {"mode": "direct"},

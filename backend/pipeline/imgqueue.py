@@ -156,17 +156,19 @@ def _seg_refs(project_root: Path, seg: dict) -> list[dict]:
 
     段级派生：场景 → 人物 → 道具（2026-11-30 关键帧退役后宫格图按段注入），
     与视频管线 Rev.3.0 官方注入口径严格一致。恒读 image.file 当前指针；
-    缺失文件跳过（不回退文字、不编造）。"""
+    缺失文件跳过（不回退文字、不编造）。
+    2026-11-30 修复：场景名与 h3plan.seg_ref_plan 同源（seg.sceneId 为空时按
+    sceneIndex 场序回填的 "scene Sxx"）——此前恒写「场景设定图」，声明名与
+    视频管线声明行不一致，模型无法交叉对齐。"""
     project_root = Path(project_root)
     out: list[dict] = []
     try:
         from pipeline import h3plan
-        _sn, char_names, scene_files, char_files = h3plan.seg_ref_plan(project_root, seg)
+        scene_names, char_names, scene_files, char_files = h3plan.seg_ref_plan(project_root, seg)
     except Exception:                                      # noqa: BLE001
         return out
-    sid = str(seg.get("sceneId") or "")
-    for f in scene_files:
-        out.append({"kind": "scene", "name": sid or "场景设定图",
+    for n, f in zip(scene_names, scene_files):
+        out.append({"kind": "scene", "name": n,
                     "file": str((project_root / f).resolve())})
     for n, f in zip(char_names, char_files):
         out.append({"kind": "character", "name": n,
@@ -226,8 +228,17 @@ CHAR_SHEET_TEMPLATE_DEFAULT = (
     "LEFT: full-body front view, standing neutral A-pose, arms slightly away from body; "
     "CENTER: true 90-degree side-profile full body, same facing orientation; "
     "RIGHT: rear view full body. Identical face, hairstyle, outfit, colors, body "
-    "proportions and height across all three views; clean flat studio lighting; "
-    "orthographic model-sheet style, no background props, not a cinematic illustration. "
+    "proportions and height across all three views; both hands empty, naturally formed "
+    "and fully visible — no props, no action poses (identity sheet only; held props / "
+    "costume variants belong to separate story assets); PROPORTIONS ARE CRITICAL: "
+    "no stretching, squashing or foreshortening, all three figures share the same "
+    "ground line and total height; each figure occupies about 84-88 percent of the "
+    "canvas height with clear headroom above and foot clearance below, never cropped "
+    "at the ankles; footwear and both feet remain fully readable inside the canvas in "
+    "every view; if the costume includes a long dress its hem ends at ankle level so "
+    "the feet stay visible; full-length orthographic framing, not a portrait crop; "
+    "clean flat studio lighting; orthographic "
+    "model-sheet style, no background props, not a cinematic illustration. "
     "The image contains no text, letters, numbers, labels or captions — do not add "
     "FRONT / SIDE / BACK panel labels or any other lettering."
 )
@@ -294,39 +305,95 @@ def _grid_panels_of(seg: dict) -> list[dict]:
     return _gp._program_panels(seg)
 
 
+def _char_id_to_name(project_root: Path) -> dict[str, str]:
+    """outline 角色 id → 显示名（panel 计划 characters 编号 C01 → 陈清）。
+
+    2026-11-30 替罪羊实证：宫格 INPUT 里 "characters: C01、C04" 与参考声明块
+    "Character design sheet: 陈清/李传芳" 完全对不上号——模型不知道 C01 是谁，
+    人物一致性锚定断裂。渲染端统一解析为显示名，与 Picture 声明名严格一致。"""
+    fp = Path(project_root) / "outline.json"
+    try:
+        doc = _read(fp)
+    except Exception:                                      # noqa: BLE001
+        return {}
+    return {str(c.get("id")): str(c.get("name") or c.get("id"))
+            for c in doc.get("characters", []) if c.get("id")}
+
+
 def _grid_prompt(project_root: Path, seg: dict) -> str:
     """段 → 宫格出图提示词（全局模板 + INPUT 数据块；panel 计划是导演权威，
-    图片模型只负责视觉化）。refs 的 Picture 声明由服务端档案自动编译追加。"""
+    图片模型只负责视觉化）。refs 的 Picture 声明由服务端档案自动编译追加。
+    characters/props 编号在渲染端解析为显示名（与声明块同源对齐）；
+    SCREENPLAY 过 clean_cut_text 清洗（剥景别前缀/修重复词）。"""
     from pipeline import gridplan as _gp
     template = _gp.grid_template(project_root)
     seconds = sum(float(c.get("seconds") or 0)
                   for c in seg.get("cuts", []) if isinstance(c, dict))
+    # 2026-12-01 Rev.1.0 §4.2：时间码/编号是生产元数据，不进图像提示词——
+    # SCREENPLAY 行剥 [00] (2.5s) 前缀，只留画面叙事文本。
     screenplay = "\n".join(
-        f"[{i:02d}] ({float(c.get('seconds') or 0):g}s) "
-        f"{c.get('frame') or c.get('action') or ''}"
-        for i, c in enumerate(seg.get("cuts", [])) if isinstance(c, dict))
+        f"- {_gp.clean_cut_text(c.get('frameBrief') or c.get('frame') or c.get('action') or '')}"
+        for c in seg.get("cuts", []) if isinstance(c, dict))
     try:
         aspect = (_read(project_root / "project.json") or {}).get("aspect") or "9:16"
     except Exception:                                      # noqa: BLE001
         aspect = "9:16"
-    lines = [_gp._SEG_PANEL_FMT.format(
-        idx=i + 1,
-        t0=round(float(p.get("t0") or 0), 2), t1=round(float(p.get("t1") or 0), 2),
-        shot=str(p.get("shot") or ""), action=str(p.get("action") or ""),
-        composition=str(p.get("composition") or ""),
-        transition=str(p.get("transition") or "hard_cut"),
-        chars="、".join(str(x) for x in (p.get("characters") or [])) or "-",
-        props="、".join(str(x) for x in (p.get("props") or [])) or "-",
-    ) for i, p in enumerate(_grid_panels_of(seg))]
+    _n_panels = len(_grid_panels_of(seg))
+    _sheet = _gp.sheet_layout(_n_panels, aspect)
+    c2n = _char_id_to_name(project_root)
+    p2n = _prop_id_to_name(project_root)
+
+    def _disp(names, mapping) -> str:
+        out = []
+        for x in (names or []):
+            s = str(x).strip()
+            if s:
+                out.append(mapping.get(s, s))
+        return "、".join(out) or "-"
+
+    def _compact(v) -> str:
+        """blocking/camera 结构 → 紧凑单行文本（dict → k=v 分号串；str 原样）。"""
+        if isinstance(v, dict):
+            parts = []
+            for k, x in v.items():
+                x = str(x).strip()
+                if x:
+                    parts.append(f"{k}={x}")
+            return "; ".join(parts)
+        return str(v or "").strip()
+
+    lines = []
+    for i, p in enumerate(_grid_panels_of(seg)):
+        lines.append(_gp._SEG_PANEL_FMT.format(
+            idx=i + 1,
+            t0=round(float(p.get("t0") or 0), 2), t1=round(float(p.get("t1") or 0), 2),
+            shot=str(p.get("shot") or ""), action=str(p.get("action") or ""),
+            composition=_gp.composition_en(p.get("composition")),
+            transition=str(p.get("transition") or "hard_cut"),
+            chars=_disp(p.get("characters"), c2n),
+            props=_disp(p.get("props"), p2n),
+        ))
+        # 导演调度层（2026-11-30 升级）：LLM 规划产出的 blocking/camera/coverage
+        # 忠实渲染进出图 INPUT——图片模型只执行调度，无权自行发明站位/运镜。
+        # 程序兜底 panels 没有这些字段 → 不渲染（诚实：缺数据不造假）。
+        for _key, _label in (("coverage", "coverage"), ("blocking", "blocking"),
+                             ("camera", "camera")):
+            _txt = _compact(p.get(_key))
+            if _txt:
+                lines.append(f"  {_label}: {_txt}")
     notes = str(seg.get("notes") or "").strip() or "(none)"
     return (template.rstrip()
             + "\n\n## INPUT\n"
             + f"SEGMENT ID: {seg.get('id')}\n"
             + f"SEGMENT DURATION: {seconds:g} seconds\n"
-            + f"TARGET VIDEO ASPECT RATIO: {aspect}\n"
+            + f"SHEET LAYOUT: exactly {_n_panels} panels, {_sheet['desc']}; "
+            f"overall sheet aspect ratio {_sheet['sheet_ratio']}; "
+            f"each panel keeps the visual framing of {aspect}\n"
+            + f"PANEL (VIDEO) ASPECT RATIO: {aspect}\n"
             + f"DIRECTORIAL NOTES: {notes}\n"
             + "SCREENPLAY / SEGMENT STORY:\n" + screenplay + "\n"
-            + "PANEL PLAN (directorial authority — render in this order):\n"
+            + "PANEL PLAN (directorial authority — render in this order; "
+            "blocking/camera/coverage fields are mandatory staging, do not invent your own):\n"
             + "\n".join(lines))
 
 
@@ -440,12 +507,19 @@ def collect(project_root: Path, kind: str, *, include_done: bool = False,
                     continue
                 seconds = sum(float(c.get("seconds") or 0)
                               for c in seg.get("cuts", []) if isinstance(c, dict))
+                try:
+                    _aspect = (_read(project_root / "project.json") or {}).get("aspect") or "9:16"
+                except Exception:                              # noqa: BLE001
+                    _aspect = "9:16"
+                _panels_n = len(_grid_panels_of(seg))
                 item = {"id": seg.get("id", ""),
                         "prompt": _grid_prompt(project_root, seg),
                         "file": seg.get("gridImage"), "seg": seg,
                         "src": sb, "src_path": project_root / "storyboard.json",
                         "history_n": _hist_n(seg, seg.get("gridImage")),
-                        "seconds": seconds, "count": n}
+                        "seconds": seconds, "count": n,
+                        # Rev.1.0 §11：整图画幅按单格画幅×行列计算（≠单格比例）
+                        "ratio": _gp.sheet_layout(_panels_n, _aspect)["sheet_ratio"]}
                 refs = _seg_refs(project_root, seg)
                 if refs:
                     item["refs"] = refs         # 图生图：引用人物/场景/道具设定图
@@ -665,7 +739,8 @@ def run(project_root: Path, kind: str, *, base: int | None = None,
             while attempt <= 1:
                 attempt += 1
                 try:
-                    r = _engine_gen(it["id"], prompt, ratio or RATIO[kind], vseed, vpfx,
+                    r = _engine_gen(it["id"], prompt,
+                                    it.get("ratio") or ratio or RATIO[kind], vseed, vpfx,
                                     refs=it.get("refs"))
                     r = {**r, "attempts": attempt}
                     break

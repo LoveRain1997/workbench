@@ -253,3 +253,39 @@ print("OK", len(seen), "节点可达" if not errs else errs)
 > 守卫原理：vendor 关键文件指纹固化在 `services/<svc>/engine/vendor-bridge.json`，
 > 测试比对指纹 + 检查 bootstrap 标记。vendor 一变测试必红——把「忘记同步 bootstrap」
 > 从静默性能退化（185s）变成显式测试失败。
+
+## 6. 快速通道：界面格式直拖导入 + 工作流档案（2026-12-01 定案）
+
+**普通用户以后不需要走 §0-§5 的手工转换**。两条路分清：
+
+| 想做的事 | 路径 |
+|---|---|
+| 把自己调的工作流接入生成（最常见） | 设置页「导入自定义工作流」**直接拖界面格式 JSON**（常规 Ctrl+S 保存的那份即可，不必 Dev Mode 导出） |
+| 给 managed 本地引擎加冻结图 plan | 才走 §0-§5 六步（make_graph_plan.py 手转） |
+
+### 6.1 界面格式自动转换（`services/h3_shared/workflow_convert.py`）
+
+导入通道侦测到 `{nodes:[…], links:[…]}` 界面格式 → `ui_to_api()` 自动展开：
+- **嵌套子图**：`definitions.subgraphs` 经 SubgraphInputNode(-10)/SubgraphOutputNode(-20) 伪节点桥接递归展开；实例 widget 槽位按 sg 输入**类型**（INT/FLOAT/STRING/COMBO/BOOLEAN）计数——**已转连线的 widget 槽位仍占 widgets_values 位**（本次 pi-H3-DWD 的 adapter 名错位成数字 2 就是这条没对齐，⭐最易踩，与 §2.1 同源）；
+- **bypass(mode=4) 穿透**：同类型已连线输入透传；无同类型连线（如 bypass 的 LoadImage）= 边死亡，下游可选输入省略；
+- **孤儿剪除**：从输出节点反推可达集，孤儿（如被占位符取代的 ResolutionSelector）落图前移除；
+- MarkdownNote/Note 剪除；警告去重。
+
+### 6.2 占位符自动接线（`comfy_submit.auto_wire` H3 兜底）
+
+H3 族工作流是 `SamplerCustomAdvanced + MiniMaxH3ImageToVideo` 形状（无 KSampler positive 连线），旧 auto_wire 会找不到 {{PROMPT}}。已加兜底：MiniMaxH3 系节点的 prompt → {{PROMPT}}、width/height → {{WIDTH}}/{{HEIGHT}}（工作台直驱，原尺寸链被取代）；从 length 沿数学链回溯到 PrimitiveFloat → {{SECONDS}}；RandomNoise seed/LoadImage 走原有逻辑。用户工作流内已有手动占位符时完全尊重、跳过自动接线。
+
+### 6.3 工作流档案（命名 + 通用默认 + 生成级切换）
+
+- **档案清单**：video = `official`「官方长视频」（builtin 冻结图 graph_plan.json）+ `custom`「极速视频」（导入件）；image = `sigma`「精准Sigma文生图」。来源：`config/workflow_profiles.py`（builtin 表 + custom-workflows/{kind}.json meta）。
+- **通用默认**：设置页「工作流档案·通用默认」下拉 → `config/workflow-defaults.json`；端点 `GET /api/engine/workflow-profiles`、`PUT /api/engine/workflow-defaults`。
+- **生成级覆盖**：生成台「视频工作流」下拉（''=跟随默认）→ 请求体 `video_workflow` → `payload["workflow"]` → `inference.generate(workflow=)`。
+- **服务端路由**：`workflow="custom"` → 占位符渲染投外置 CF（**first_frame 续接尾帧作 {{IMAGE1}} 首帧注入**，DWD 首尾帧 I2V 天然吻合）；`"builtin"` → 冻结图分支（comfyapi→编译图投外置 / managed→本地 vendor），绝不误入自定义路径；None=旧自动行为兼容。
+
+### 6.4 本次适配踩坑补遗（与 §2 互补）
+
+1. 子图实例 widget 错位（见 6.1 第一条）——凡子图导入后先核对 COMBO 类 widget 值是否串位；
+2. bypass 的 LoadImage 不能透传（无同类型输入）——想让参考图生效必须先在 ComfyUI 里解除 bypass 再导入；
+3. 外置 CF object_info 的 combo 是**双层嵌套** `v=["COMBO",[...]]`，解析别按一层取；
+4. DynamicVRAM 等引擎级修复必须双服务同步（见 §8.5）——极速视频外置执行时本地引擎的优化对它不生效，属预期（CF 进程自带自己的优化栈）；
+5. 9100 端口注意 Flutter DevTools（dart.exe）抢绑 → API 全 204 空响应假象。

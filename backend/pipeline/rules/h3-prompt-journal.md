@@ -68,3 +68,15 @@
 - 图只用于锁定身份与世界（"preserve the exact existing identity and outfit from Picture 1"
   比文字重述外貌更稳）；**少重述图里已有信息**——文字重复描述外观会让模型把文字当新设计任务。
 - 每个切点行（[Shot k≥2]）引用对应 `<Picture k>` 锚定构图；正文不发明槽位里不存在的图。
+
+## 官方 H3 契约硬规则补缺（2026-12-01，与 skill 基座 h3-prompt.md 同步）
+
+优先级：用户硬约束 > 用户意图与可观测素材事实 > 官方 H3 契约 > 创作预设 > 参考模板。
+
+- `(S1)` 只按首次真实发声顺序编号、跨镜稳定；群声 `(S1,S2)`；**retention_analysis 禁写 (Sx)**。
+- 跨切对白 `<scenetrans>` 双侧标注；`<cutoff>` 仅结尾故意截断（本仓默认不生成，QA 见末镜前误用即报错）。
+- `<Subject N>`=真正复用的可见内容；`<Picture N>` 仅当图本身是帧/构图锚；`<Video N>` 只表达整片关系；`<Audio N>` 与 Video 独立编号。
+- retention 四标记：fully_preserved / partially_preserved / attribute_transfer / weak_reference；新动作/背景不是部分保留证据。
+- 台词/歌词/品牌/UI/可见文字逐字保留；时间线与时长一致；参考标签跨段一致；抽象赞美词让位具体细节。
+
+程序侧：`pipeline/h3_prompt_qa.py` 把可判定项做了确定性门（错误级进 `h3prompt.program_gate`，建议级进 `prompt_enhance` 的 QA 回环）。

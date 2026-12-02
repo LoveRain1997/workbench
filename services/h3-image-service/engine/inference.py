@@ -37,6 +37,16 @@ if typing.TYPE_CHECKING:
 MIN_SIDE = 256
 CANVAS_MULTIPLE = 32
 
+
+def _load_custom(kind: str):
+    """读导入的自定义工作流（WB_CUSTOM_WORKFLOW_DIR 下 {kind}.json）；无 → None。"""
+    if not os.environ.get("WB_CUSTOM_WORKFLOW_DIR"):
+        return None
+    if str(SERVICE_ROOT.parent) not in sys.path:
+        sys.path.insert(0, str(SERVICE_ROOT.parent))     # h3_shared/
+    from h3_shared.comfy_submit import load_custom_workflow as _load
+    return _load(kind)
+
 # plan 内静态预留的 LoadImage 参考槽位（节点 id 前缀 + 槽位数 = 官方上限 16 张）
 REF_LOAD_BASE = "ref-"
 REF_LOAD_SLOTS = 16
@@ -172,6 +182,13 @@ class WorkflowImageEngine:
                  lora: str | None = None,
                  lora_strength: float | None = None) -> dict:
         _validate_canvas(width, height)
+        # 导入自定义工作流优先（2026-11-30「工作流导入入口」）：comfyapi 模式且
+        # 用户已导入 image 工作流 → 不编译、不装载本地模型，只填输入占位符投给 CF。
+        if os.environ.get("WB_EXEC_MODE") == "comfyapi" \
+                and _load_custom("image") is not None:
+            return self._custom_workflow_generate(prompt=prompt, width=int(width),
+                                                  height=int(height), seed=int(seed),
+                                                  negative=negative, refs=refs or [])
         ex = self._ensure()
         t0 = time.time()
         # 参数注入（同值幂等——不弹缓存，模型栈与 conditioning 稳定常驻）
@@ -324,6 +341,52 @@ class WorkflowImageEngine:
             "refs": n_refs,
             "simulated": False,
             "external": ext_url,
+        }
+
+    def _custom_workflow_generate(self, *, prompt: str, width: int, height: int,
+                                  seed: int, negative: str | None,
+                                  refs: list[str]) -> dict:
+        """导入工作流路径（2026-11-30「工作流导入入口」）：不编译不装载本地模型，
+        参考图直接上传 → 占位符渲染 → 提交用户工作流 → 取回产物。
+
+        与编译路径产物契约同构（png/timing/canvas/...）——imgqueue 零改动。"""
+        import time as _t
+        doc = _load_custom("image")
+        if doc is None:
+            raise MediaError("MEDIA_VALIDATION", "自定义工作流缺失（导入文件被删除？）")
+        ext_url = str(os.environ.get("WB_EXEC_URL") or "")
+        if not ext_url:
+            raise MediaError("MEDIA_VALIDATION", "WB_EXEC_URL 未设置（ComfyUI 地址）")
+        from h3_shared.comfy_submit import (ComfyUIExecutor, ComfySubmitError,
+                                            render_custom_workflow)
+        t0 = _t.time()
+        exx = ComfyUIExecutor(ext_url, timeout_s=3600.0)
+        try:
+            ref_names = [exx.upload_ref(Path(p)) for p in refs]   # 内容寻址名幂等
+            graph = render_custom_workflow(doc, prompt=prompt, negative=negative,
+                                           seed=seed, width=width, height=height,
+                                           seconds=None, ref_names=ref_names)
+            outputs = exx.submit_and_wait(graph)
+            _nid, item = exx.pick_output(outputs, prefer_class="SaveImage")
+            png = exx.fetch_bytes(item)
+        except ComfySubmitError as e:
+            raise MediaError(e.code, str(e))
+        return {
+            "png": png,
+            "timing": {
+                "load_s": 0.0,              # 自定义路径不装载本地模型（模型在用户 CF 侧）
+                "te_encode_s": None,
+                "sample_decode_s": round(_t.time() - t0, 1),
+                "node_cache_hits": 0,
+                "conditioning_cache": False,
+            },
+            "canvas": f"{width}x{height}",
+            "steps": None,                  # 用户工作流的采样参数不回读（诚实缺省）
+            "sampler": "custom-workflow",
+            "refs": len(refs),
+            "simulated": False,
+            "external": ext_url,
+            "custom": True,                 # 遥测标记：本次走的是导入工作流
         }
 
     def unload(self) -> None:

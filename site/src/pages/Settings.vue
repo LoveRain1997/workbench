@@ -165,12 +165,12 @@
         <span>生成引擎</span>
         <span class="dim" style="margin-left:8px;font-size:12px">默认内嵌双服务零配置；也可把编译好的工作流交给自己的 ComfyUI 跑</span>
       </template>
-      <el-radio-group v-model="engineCfg.mode">
+      <el-radio-group v-model="engineCfg.mode" @change="saveEngineModeNow">
         <el-radio value="managed">内嵌双服务（默认 · 本地自动拉起）</el-radio>
         <el-radio value="comfyapi">ComfyUI API 模式（用我自己的 ComfyUI 执行）</el-radio>
       </el-radio-group>
       <div v-if="engineCfg.mode === 'comfyapi'" style="margin-top:12px">
-        <el-input v-model="engineCfg.base_url" placeholder="http://127.0.0.1:8188" style="max-width:360px">
+        <el-input v-model="engineCfg.base_url" placeholder="http://127.0.0.1:8188" style="max-width:360px" @change="saveEngineModeNow">
           <template #prepend>ComfyUI 地址</template>
         </el-input>
         <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
@@ -198,16 +198,111 @@
         <div class="dim" style="margin-top:10px;font-size:12px">
           工作流文件也可手动导入：下载后拖进 ComfyUI 即可查看/微调/手动运行；API 模式下项目会把每次生成自动提交到该 ComfyUI 并取回结果（重启出图/视频服务后生效）。
         </div>
+
+        <!-- 自动拉起（2026-11-30 用户定案：不用先手动开 CF） -->
+        <el-divider style="margin:14px 0 10px" />
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span style="font-size:13px;font-weight:600">自动拉起 ComfyUI</span>
+          <el-switch v-model="clCfg.enabled" @change="clSave" />
+          <span class="dim" style="font-size:12px">生成时发现 ComfyUI 没开 → 自动按安装目录命令行拉起 server（无窗口），等端口就绪再投工作流</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+          <el-input v-model="clCfg.install_dir" placeholder="ComfyUI 安装根目录（含 main.py 或 run_nvidia_gpu.bat）"
+                    style="max-width:460px" @change="clSave">
+            <template #prepend>安装目录</template>
+          </el-input>
+          <el-button size="small" plain @click="clChooseDir">选择</el-button>
+          <el-button size="small" type="primary" plain :loading="clBusy === 'start'" @click="clStart">立即拉起</el-button>
+          <el-button size="small" plain :loading="clBusy === 'stop'" @click="clStop">停止</el-button>
+          <el-tag size="small" :type="clCfg._status?.reachable ? 'success' : 'info'">
+            {{ clCfg._status?.reachable ? '已运行 · 可达' : '未运行' }}
+          </el-tag>
+          <span v-if="clCfg.entry?.mode && clCfg.entry.mode !== 'none'" class="dim" style="font-size:12px">
+            入口：{{ clCfg.entry.cmd_hint }}
+          </span>
+          <span v-else-if="clCfg.install_dir" class="dim" style="font-size:12px;color:var(--el-color-danger)">
+            未识别到启动入口（需要 main.py 或官方整合包 bat）
+          </span>
+        </div>
+        <div v-if="clCfg._status?.pid && clCfg._status?.pid_alive" class="dim" style="font-size:12px;margin-top:4px">
+          记录 pid {{ clCfg._status.pid }}（工作台拉起的实例；你自己开的 ComfyUI 不受影响）
+        </div>
+
+        <!-- 工作流档案 · 通用默认（2026-12-01：命名档案，生成台可单独切换） -->
+        <el-divider style="margin:14px 0 10px" />
+        <div style="font-size:13px;font-weight:600">工作流档案 · 通用默认</div>
+        <div class="dim" style="font-size:12px;margin-top:2px">
+          这里选的是<b>通用默认</b>——生成台每次可临时切换（视频工作流下拉，"跟随设置页默认"即用此处的选择）
+        </div>
+        <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:10px">
+          <div v-for="k in ['video', 'image']" :key="k">
+            <div class="dim" style="font-size:12px;margin-bottom:4px">{{ k === 'video' ? '视频工作流' : '生图工作流' }}</div>
+            <el-select :model-value="wfProfiles[k]?.default" size="small" style="width:230px"
+                       @change="(v) => saveWfDefault(k, v)">
+              <el-option v-for="p in (wfProfiles[k]?.profiles || [])" :key="p.id" :value="p.id"
+                         :label="p.name + (p.source === 'custom' ? '（导入）' : '（内置）')" />
+            </el-select>
+          </div>
+        </div>
+
+        <!-- 导入自定义工作流（2026-11-30「工作流导入入口」）：用户改好的图回来接 -->
+        <el-divider style="margin:14px 0 10px" />
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:13px;font-weight:600">导入自定义工作流</span>
+          <span class="dim" style="font-size:12px">在 ComfyUI 调好图后以 API 格式导出，把输入改成占位符再导入——生成时优先用你的工作流（只填提示词/种子/参考图）</span>
+          <el-button size="small" plain @click="cwHelp = true">占位符怎么写？</el-button>
+        </div>
+        <div v-for="k in ['image', 'video']" :key="k" style="margin-top:10px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <el-tag size="small" :type="cwStatus[k]?.exists ? 'success' : 'info'">
+              {{ k === 'image' ? '生图' : '视频' }}：{{ cwStatus[k]?.exists ? '已导入' : '未导入（用内置编译图）' }}
+            </el-tag>
+            <el-upload :show-file-list="false" accept=".json" :auto-upload="false"
+                       :on-change="(f) => cwImport(k, f)">
+              <el-button size="small" type="primary" plain :loading="cwBusy === k">
+                {{ cwStatus[k]?.exists ? '重新导入' : '导入 JSON' }}
+              </el-button>
+            </el-upload>
+            <el-button v-if="cwStatus[k]?.exists" size="small" plain type="danger"
+                       :loading="cwBusy === k" @click="cwRemove(k)">删除</el-button>
+            <span v-if="cwStatus[k]?.exists" class="dim" style="font-size:12px">
+              导入于 {{ cwStatus[k]?.meta?.imported_at }} · 占位符 {{ (cwStatus[k]?.placeholders || []).join(' ') }}
+              <template v-if="(cwStatus[k]?.meta?.wired || []).length">
+                · 自动接线：{{ (cwStatus[k]?.meta?.wired || []).join('；') }}
+              </template>
+            </span>
+          </div>
+          <div v-if="cwStatus[k]?.warnings?.length" style="margin-top:4px;font-size:12px">
+            <el-alert v-for="(w, wi) in cwStatus[k].warnings" :key="wi" type="warning"
+                      :title="w" :closable="false" style="margin-top:4px" />
+          </div>
+        </div>
+
         <el-alert type="info" :closable="false" style="margin-top:10px">
           <template #title>ComfyUI API 模式下，模型放在目标 ComfyUI 的 models 目录里管理——本页的「模型设置」不参与生成，无需配置</template>
         </el-alert>
+
+        <!-- 占位符契约帮助 -->
+        <el-dialog v-model="cwHelp" title="自定义工作流 · 输入输出契约" width="640px">
+          <div style="font-size:13px;line-height:1.9">
+            <p><b>第 1 步 · 导出</b>：在 ComfyUI 里调好工作流，开启 <b>设置 → 开发者模式（Dev Mode）</b>，用 <b>Save (API Format)</b> 导出 JSON（不是普通保存——界面格式导入会被拦）。</p>
+            <p><b>第 2 步 · 直接导入</b>：<b>不用改任何东西</b>——导入时工作台按图结构自动接线：采样器 positive → 提示词、seed → 种子、latent 尺寸 → 输出宽高、LoadImage → 参考图槽位（接线明细展示在导入结果里）。少数识别不到的输入（特殊 guider 结构、视频时长）才需要手动把值改成占位符字符串（双大括号包裹下表代号）：</p>
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+              <tr v-for="r in cwContract" :key="r.ph">
+                <td style="border:1px solid var(--el-border-color);padding:4px 8px"><code>{{ r.ph }}</code></td>
+                <td style="border:1px solid var(--el-border-color);padding:4px 8px">{{ r.mean }}</td>
+                <td style="border:1px solid var(--el-border-color);padding:4px 8px">{{ r.req }}</td>
+              </tr>
+            </table>
+            <p><b>第 3 步 · 导入</b>：本页导入 JSON。质量门会检查：必须是 API 格式、至少一处 PROMPT 占位符（见上表）；警告项不拦但建议照提示补齐。</p>
+            <p><b>行为</b>：导入后 ComfyUI API 模式下所有生成<b>优先投你的工作流</b>——工作台只替换占位符（提示词、种子、尺寸、参考图文件名），构图/采样/模型/LoRA 全部以你的工作流为准；产物自动取回、版本化管理不变。删掉导入即恢复内置编译图。参考图按请求顺序对应上表 IMAGE 编号（设定图缺失时依赖门会先提示，导入工作流也会诚实报"参考图不够"）。</p>
+          </div>
+        </el-dialog>
       </div>
-    </el-card>
 
-
-    <!-- ============ 区块 2：模型设置（项目内 models/ + 工作流模型/LoRA） ============ -->
-    <el-card shadow="never" class="sec-card" v-loading="!modelCfg" v-if="!engineCfg || engineCfg.mode === 'managed'">
-      <template #header>
+    <!-- ============ 区块 2：模型设置（2026-11-30 用户定案：并入引擎卡片，内嵌模式才显示，消除两卡之间的空带） ============ -->
+      <div v-if="!engineCfg || engineCfg.mode === 'managed'" v-loading="!modelCfg" style="margin-top:14px">
+        <el-divider style="margin:14px 0 10px" />
         <div class="sec-head">
           <span class="wb-heading">③ 模型设置（出图 / 视频 · 仅内嵌模式需要）</span>
           <el-tag v-if="modelCfg?.check?.ok" type="success" size="small">模型齐全</el-tag>
@@ -216,7 +311,6 @@
           <el-button size="small" plain :loading="modelBusy" @click="initModelDirs">创建模型目录</el-button>
           <el-button size="small" type="primary" :loading="modelSaving" @click="saveModels">保存设置</el-button>
         </div>
-      </template>
 
       <div class="dim model-note">
         模型放在项目自己的 <code>models/</code> 目录里，目录结构和 ComfyUI 一样（跟着安装包走，拷走就能用）。
@@ -304,6 +398,7 @@
         <span class="dim-note">配置改动需重启服务生效：</span>
         <el-button size="small" plain @click="restartMedia('image')">重启出图服务</el-button>
         <el-button size="small" plain @click="restartMedia('video')">重启视频服务</el-button>
+      </div>
       </div>
     </el-card>
 
@@ -762,7 +857,7 @@ async function askNotifyPerm() {
 }
 
 onMounted(async () => {
-  await Promise.all([load(), loadNotify(), loadModels(), loadServerMode(), loadEngineMode()])
+  await Promise.all([load(), loadNotify(), loadModels(), loadServerMode(), loadEngineMode(), loadCustomWorkflows(), loadWorkflowProfiles(), loadComfyLauncher()])
 })
 
 /* ---- 服务模式（2026-11-30）：勾选后局域网/浏览器可访问 9100，重启后端生效 ---- */
@@ -787,6 +882,41 @@ async function loadEngineMode() {
   try { engineCfg.value = await api.engineMode() } catch { engineCfg.value = { mode: 'managed', base_url: '' } }
 }
 
+/* ---- 工作流档案 · 通用默认（2026-12-01：官方长视频/极速视频/精准Sigma文生图） ----
+   设置页选 = 通用默认；生成台视频工作流下拉可选"跟随设置页默认"或单独覆盖。 */
+const wfProfiles = ref({ video: { default: '', profiles: [] }, image: { default: '', profiles: [] } })
+const wfBusy = ref('')
+async function loadWorkflowProfiles() {
+  try { wfProfiles.value = await api.workflowProfiles() } catch { /* 清单失败保持空态 */ }
+}
+async function saveWfDefault(kind, id) {
+  wfBusy.value = kind
+  try {
+    await api.setWorkflowDefault(kind, id)
+    wfProfiles.value[kind].default = id
+    ElMessage.success(`${kind === 'video' ? '视频' : '生图'}默认工作流已切换——生成时未单独指定就用它`)
+  } catch (e) { notifyError(e, '保存默认工作流失败'); loadWorkflowProfiles() }
+  finally { wfBusy.value = '' }
+}
+
+/** 引擎模式落盘（2026-11-30 用户实测缺口：切换只改本地状态，重进页面回到内置）。
+ *  单选钮 @change / 地址输入 @change 触发；后端写 config/engine-mode.yaml。
+ *  2026-11-30 深夜加固：①toast 以**点击那一刻的选择**为准——旧写法读响应里的 mode，
+ *  连续切换/地址栏保存交叉时 toast 与选中项对不上（"切换反了"观感）；②保存中防重入。 */
+const savingEngine = ref(false)
+async function saveEngineModeNow() {
+  if (savingEngine.value) return
+  savingEngine.value = true
+  const target = engineCfg.value?.mode
+  try {
+    await api.saveEngineMode({ mode: target, base_url: engineCfg.value.base_url })
+    ElMessage.success(target === 'comfyapi'
+      ? '已切换 ComfyUI API 模式（已落盘，下次生成生效；媒体服务重启后带新执行环境）'
+      : '已切回内嵌双服务（已落盘）')
+  } catch (e) { notifyError(e, '保存引擎模式失败') }
+  finally { savingEngine.value = false }
+}
+
 async function engineCheck() {
   checkResult.value = null
   try {
@@ -806,10 +936,108 @@ async function dlWorkflow(kind) {
     ElMessage.success(`${kind === 'image' ? '生图' : '视频'}工作流已下载——拖进 ComfyUI 即可加载运行`)
   } catch (e) { notifyError(e, '导出工作流失败') }
 }
+
+/* ---- ComfyUI 自动拉起（2026-11-30 用户定案：不用先手动开 CF） ---- */
+const clCfg = ref({ install_dir: '', extra_args: '', enabled: false, entry: {}, _status: {} })
+const clBusy = ref(null)
+async function loadComfyLauncher() {
+  try {
+    const d = await api.comfyLauncher()
+    clCfg.value = { ...clCfg.value, ...d }
+  } catch { /* 静默：状态区保持未知态 */ }
+}
+async function clSave() {
+  try {
+    const d = await api.saveComfyLauncher({
+      install_dir: clCfg.value.install_dir,
+      extra_args: clCfg.value.extra_args,
+      enabled: clCfg.value.enabled,
+    })
+    Object.assign(clCfg.value, d)
+    ElMessage.success('自动拉起配置已保存')
+    loadComfyLauncher()
+  } catch (e) { notifyError(e, '保存自动拉起配置失败') }
+}
+async function clStart() {
+  clBusy.value = 'start'
+  try {
+    const d = await api.comfyLauncherStart()
+    ElMessage.success(d.reused ? 'ComfyUI 已在运行（直接复用）' : `ComfyUI 已拉起（pid ${d.pid}），端口就绪`)
+  } catch (e) { notifyError(e, '拉起失败') }
+  finally { clBusy.value = null; loadComfyLauncher() }
+}
+async function clStop() {
+  clBusy.value = 'stop'
+  try {
+    const d = await api.comfyLauncherStop()
+    ElMessage.success(d.stopped ? `已停止（pid ${d.pid}）` : '没有在跑的记录')
+  } catch (e) { notifyError(e, '停止失败') }
+  finally { clBusy.value = null; loadComfyLauncher() }
+}
+/* 原生文件夹选择（桌面壳注入；浏览器里降级为提示手填） */
+async function clChooseDir() {
+  const desktop = window.__WORKBENCH_DESKTOP__
+  if (!desktop || !desktop.chooseDir) {
+    ElMessage.info('浏览器里请直接输入路径；用桌面程序打开可点此选择文件夹')
+    return
+  }
+  try {
+    const dir = await desktop.chooseDir()
+    if (dir) { clCfg.value.install_dir = dir; clSave() }
+  } catch (e) { notifyError(e, '选择文件夹失败') }
+}
+
+/* ---- 导入自定义工作流（2026-11-30「工作流导入入口」） ---- */
+const cwStatus = ref({})
+const cwBusy = ref(null)
+const cwHelp = ref(false)
+const cwContract = [
+  { ph: '{{PROMPT}}', mean: '正向提示词（本次生成的主描述）', req: '必填 ≥1 处' },
+  { ph: '{{NEGATIVE}}', mean: '负向提示词（可选）', req: '可选' },
+  { ph: '{{SEED}}', mean: '种子（工作台每次生成发新种子）', req: '建议' },
+  { ph: '{{WIDTH}} / {{HEIGHT}}', mean: '输出宽 / 高（按显存与画幅档下发）', req: '建议' },
+  { ph: '{{IMAGE1}}..{{IMAGE9}}', mean: '参考图文件名槽位（LoadImage 的 image 值），按请求参考图顺序对应', req: '图生图必须' },
+  { ph: '{{SECONDS}}', mean: '视频时长（仅视频工作流）', req: '视频建议' },
+]
+
+async function loadCustomWorkflows() {
+  try {
+    const [img, vid] = await Promise.all([
+      api.customWorkflowStatus('image').catch(() => ({ exists: false })),
+      api.customWorkflowStatus('video').catch(() => ({ exists: false })),
+    ])
+    cwStatus.value = { image: img, video: vid }
+  } catch { cwStatus.value = {} }
+}
+
+async function cwImport(kind, file) {
+  const raw = file?.raw
+  if (!raw) return
+  cwBusy.value = kind
+  try {
+    const text = await raw.text()
+    const r = await api.saveCustomWorkflow(kind, text)
+    const wiredNote = r.wired?.length ? `，自动接线 ${r.wired.length} 项` : ''
+    ElMessage.success(`已导入——质量门通过${wiredNote}${r.warnings?.length ? `，${r.warnings.length} 条建议` : ''}（重启出图/视频服务后生效）`)
+    if (r.wired?.length) console.info('[自定义工作流自动接线]', r.wired)
+    await loadCustomWorkflows(); loadWorkflowProfiles()
+  } catch (e) { notifyError(e, '导入被质量门拦截') }
+  finally { cwBusy.value = null }
+}
+
+async function cwRemove(kind) {
+  cwBusy.value = kind
+  try {
+    await api.deleteCustomWorkflow(kind)
+    ElMessage.success('已删除——恢复内置编译图（重启出图/视频服务后生效）')
+    await loadCustomWorkflows(); loadWorkflowProfiles()
+  } catch (e) { notifyError(e, '删除失败') }
+  finally { cwBusy.value = null }
+}
 </script>
 
 <style scoped>
-.settings-page { max-width: 1400px; display: flex; flex-direction: column; gap: 16px; }
+.settings-page { max-width: none; display: flex; flex-direction: column; gap: 16px; }   /* 2026-11-30 用户反馈：去掉 1400px 帽子 */
 .guide-back-banner :deep(.el-alert__title) { display: flex; align-items: center; }
 .notify-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; }
 /* 模型设置区块 */

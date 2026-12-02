@@ -20,6 +20,8 @@ import sys
 
 # 允许 `python api.py` 直跑（包内相对导入需要 backend 在 sys.path）
 sys.path.insert(0, str(Path(__file__).parent))
+# h3_shared（backend 与 services 引擎共用模块）在 services/ 下——launcher 等端点直 import
+sys.path.insert(0, str(Path(__file__).parent.parent / "services"))
 
 from fastapi import FastAPI, HTTPException, File, UploadFile, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -822,18 +824,20 @@ def library_bundle(pid: str):
                         "cutTextKeys": [k for _, k in _ct],       # 写回时用的来源键
                         "action": " / ".join(
                             (c.get("action") or c.get("dialogue")
-                             or c.get("frame") or "").strip()
+                             or c.get("frameBrief") or c.get("frame") or "").strip()
                             for c in cuts[:3])[:160],
                         "prompt": _full_prompt or "\n".join(
                             f"Panel {i + 1} | {p.get('t0')}-{p.get('t1')}s | {p.get('shot')} | {p.get('action')}"
                             for i, p in enumerate(panels)) or "",
                         "refs": _ref_names,
                         "file": seg.get("gridImage") or "",
+                        "use": bool(seg.get("gridUse")),
                         "panelCount": len(panels),
                         "planSource": plan.get("source") or "",
                         "stale": bool(panels)
                         and plan.get("fingerprint") != _gp._seg_fingerprint(seg),
                         "characters": [str(x) for x in (seg.get("characters") or [])],
+                        "props": [str(x) for x in (seg.get("props") or [])],
                         "history": _history(seg),
                     })
                 shots.append({"ep": ep_no, "segments": segs_out})
@@ -845,7 +849,9 @@ def library_bundle(pid: str):
                     "resolution": cfg.get("resolution") or {},
                     "style": cfg.get("style") or {}},
         "characters": characters,
-        "scenes": [_scene(s) for s in art.get("scenes", [])],
+        # 场景按 id 排序（S01..Sn）：art.json 导入顺序可能打乱，卡片顺序以编号为准
+        "scenes": sorted((_scene(s) for s in art.get("scenes", [])),
+                         key=lambda s: str(s.get("id") or "")),
         "props": [_prop(p) for p in art.get("props", [])],
         "grids": grids,
         "episodes": episodes,
@@ -983,7 +989,7 @@ def asset_history_delete(pid: str, kind: str, aid: str, body: AssetHistoryDelete
     if is_cur:
         # 当前指针版本允许删除（2026-11-30 用户定案：只有一张图也要可删）——
         # 指针回落：history 还有其他版本 → 最新一条顶上；删空 → 清指针（资产回「未生成」态）。
-        remaining = [h for h in hit["history"]
+        remaining = [h for h in history
                      if str(h.get("file") or "").replace("\\", "/") != file]
         new_cur = str(remaining[-1].get("file") or "").replace("\\", "/") if remaining else ""
         if kind == "grid":
@@ -1007,7 +1013,7 @@ def asset_history_delete(pid: str, kind: str, aid: str, body: AssetHistoryDelete
     log.info("历史版本删除 %s/%s/%s → %s（当前指针%s）", pid, kind, aid, file,
              "已回落" if is_cur else "未变动")
     return {"ok": True, "kind": kind, "id": aid, "file": file,
-            "history_left": len(hit["history"])}
+            "history_left": len(hit.get("history") or [])}
 
 
 class AssetPromptIn(BaseModel):
@@ -1452,6 +1458,62 @@ def media_services_health():
     return out
 
 
+def _media_env_auto_restart(source: str) -> dict:
+    """设置改动（引擎模式 / CF 拉起配置 / 自定义工作流导入删除）→ 自动重启双媒体
+    服务使新 spawn env 生效（2026-11-30 用户定案「设置完成需要自动重启」）。
+
+    红线约束：**有任务在跑绝不重启**——running/pending > 0 时转后台线程轮询，
+    任务清空后再重启（上限 15 分钟，超时放弃并记日志）。立即重启分支也是先查后动。"""
+    import threading
+    import time as _t
+
+    log = logging.getLogger("workbench.api")
+
+    def _busy() -> int:
+        try:
+            jobs = wb_jobs.list_jobs(limit=50)
+            return sum(1 for j in jobs
+                       if (j.get("status") or "").lower() in ("running", "pending"))
+        except Exception:                                  # noqa: BLE001
+            return 0                                       # 查询失败按空闲处理（宁可重启）
+
+    def _restart_both() -> dict:
+        out: dict = {}
+        for kind in ("image", "video"):
+            try:
+                sup = _make_supervisor(kind)
+                sup.stop()
+                info = sup.start()
+                out[kind] = {"reused": bool(info.get("reused")),
+                             "pid": info.get("pid")}
+            except Exception as e:                         # noqa: BLE001
+                out[kind] = {"error": str(e)[:200]}
+        log.info(f"媒体服务已按新设置自动重启（{source}）：{out}")
+        return out
+
+    if _busy() == 0:
+        # 2026-11-30 深夜改：空闲路径也转后台线程——同步重启（等 /health/live 可达 180s 上限）
+        # 曾把 PUT 响应拖到几十秒，前端 toast 与用户后续点击交叉错乱（"切换反了"观感根源之一）。
+        threading.Thread(target=_restart_both, daemon=True,
+                         name=f"wb-auto-restart-{source}").start()
+        return {"restarting": True, "source": source}
+
+    def _wait_then():
+        deadline = _t.time() + 900
+        while _t.time() < deadline:
+            if _busy() == 0:
+                _restart_both()
+                return
+            _t.sleep(5)
+        log.warning(f"等任务空闲超时（15 分钟），放弃自动重启媒体服务（{source}）"
+                    "——请到设置页手动点重启")
+
+    threading.Thread(target=_wait_then, daemon=True,
+                     name=f"wb-auto-restart-{source}").start()
+    return {"restarted": False, "deferred": True, "source": source,
+            "note": "有任务在跑——任务结束后自动重启（上限 15 分钟）"}
+
+
 def _make_supervisor(kind: str):
     """按当前配置构造服务监管器（ensure_service 同款参数 + python 解释器）。"""
     from media.config import load_media_config
@@ -1465,6 +1527,54 @@ def _make_supervisor(kind: str):
         plan=cfg.image_plan if kind == "image" else None,
         megapixels=cfg.image_megapixels if kind == "image" else None,
         startup_timeout_s=180.0)
+
+
+class GridUseIn(BaseModel):
+    use: bool
+
+
+@app.post("/api/storyboard/{pid}/{sid}/grid-use")
+def storyboard_grid_use(pid: str, sid: str, body: GridUseIn):
+    """宫格图视频参考开关（2026-12-01 用户定案「使用/未使用」两态）：
+    写 seg.gridUse → 同步 h3-prompt.json 该段 shot 的 gridUse/gridRef →
+    程序拥有区（参考声明行等）按新参考集重建落盘——下次视频提交声明与注入一致。"""
+    pid = _check_pid(pid)
+    root = PROJECTS_DIR / pid
+    sbp = root / "storyboard.json"
+    if not sbp.is_file():
+        raise wb_errors.WorkbenchError("FILE", "项目还没有分镜数据")
+    sb = json.loads(sbp.read_text(encoding="utf-8"))
+    hit = None
+    for ep in sb.get("episodes", []):
+        for seg in ep.get("segments", []):
+            if seg.get("id") == sid:
+                hit = seg
+                break
+    if hit is None:
+        raise wb_errors.WorkbenchError("FILE", f"分镜段不存在：{sid}")
+    hit["gridUse"] = bool(body.use)
+    tmp = sbp.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sb, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(sbp)
+    # 同步 h3-prompt.json：shot.gridUse/gridRef + 程序拥有区重建
+    changed = False
+    hp_path = root / "h3-prompt.json"
+    if hp_path.is_file():
+        doc = json.loads(hp_path.read_text(encoding="utf-8"))
+        for sh in (doc.get("shots") or []):
+            if sh.get("shotId") == sid:
+                sh["gridUse"] = bool(body.use)
+                gr = str(hit.get("gridImage") or "")
+                sh["gridRef"] = (gr if (body.use and gr
+                                        and (root / gr).is_file()) else None)
+                changed = True
+        if changed:
+            from pipeline import h3prompt as _h3p
+            _h3p.refresh_program_sections(root, doc, persist=True)
+            hp_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
+                               encoding="utf-8")
+    return {"ok": True, "id": sid, "use": bool(body.use),
+            "declSynced": bool(changed)}
 
 
 @app.post("/api/media-services/restart/{kind}")
@@ -1754,24 +1864,14 @@ def jobs_list(project: str | None = None, limit: int = 20):
 
 @app.get("/api/media/videoplans")
 def media_video_plans():
-    """视频工作流 plan 清单（h3-video-service/engine/ 下 .json）——生成设置下拉。
+    """视频工作流档案清单（2026-12-01 命名档案：官方长视频/极速视频）——生成设置下拉。
 
-    排除备份（*.bak.json / *_bak*）；workflow 字段取 plan 内 workflow 名便于展示。"""
-    engine_dir = Path(__file__).resolve().parent.parent / "services" \
-        / "h3-video-service" / "engine"
-    plans = []
-    if engine_dir.is_dir():
-        for p in sorted(engine_dir.glob("*.json")):
-            low = p.name.lower()
-            if ".bak" in low or low.endswith("_bak.json") or p.name.startswith("_"):
-                continue
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:                      # noqa: BLE001 —— 坏文件不进清单
-                continue
-            plans.append({"name": p.name,
-                          "workflow": str(d.get("workflow") or p.name)})
-    return {"plans": plans}
+    档案取代旧 plan 文件名直选：official=builtin 冻结图；custom=设置页导入的
+    自定义 API 工作流（极速视频 DWD）。default=设置页选的通用默认。"""
+    from config import workflow_profiles as wfp
+    plans = [{"name": p["id"], "workflow": p["name"], "label": p["name"],
+              "source": p["source"]} for p in wfp.list_profiles("video")]
+    return {"plans": plans, "default": wfp.get_default("video")}
 
 
 @app.get("/api/settings/notify")
@@ -1841,12 +1941,14 @@ class EngineModeIn(BaseModel):
 
 @app.put("/api/settings/engine-mode")
 def engine_mode_put(body: EngineModeIn):
-    """保存引擎模式；**重启媒体服务后生效**（执行后端环境变量在 spawn 时注入）。"""
+    """保存引擎模式；自动重启媒体服务使新 spawn env 生效（有任务在跑则等空闲再重启）。"""
     from config import engine_mode as em
     try:
-        return em.save({"mode": body.mode, "base_url": body.base_url})
+        data = em.save({"mode": body.mode, "base_url": body.base_url})
     except ValueError as e:
         raise wb_errors.WorkbenchError("CONFIG", str(e))
+    restart = _media_env_auto_restart("engine-mode")
+    return {"ok": True, **data, **restart}
 
 
 @app.post("/api/settings/engine-selfcheck")
@@ -1873,6 +1975,138 @@ def engine_workflow_export(kind: str):
     return JSONResponse(content=exp, headers={
         "Content-Disposition":
             f'attachment; filename="workbench-{kind}-workflow.api.json"'})
+
+
+
+# ---- 导入自定义工作流（2026-11-30「工作流导入入口」：用户改好的 API 格式图回来接）----
+
+class CustomWorkflowIn(BaseModel):
+    workflow_text: str
+
+
+@app.get("/api/engine/custom-workflow/{kind}")
+def custom_workflow_get(kind: str):
+    """导入状态（meta/classes/warnings/placeholders；不含工作流本体）。"""
+    from config import custom_workflow as cw
+    return cw.status(kind)
+
+
+@app.put("/api/engine/custom-workflow/{kind}")
+def custom_workflow_put(kind: str, body: CustomWorkflowIn):
+    """导入用户工作流（质量门：API 格式 + {{PROMPT}} 必填；警告不拦）。"""
+    from config import custom_workflow as cw
+    try:
+        r = cw.save(kind, body.workflow_text)
+    except ValueError as e:
+        raise wb_errors.WorkbenchError("CONFIG", str(e))
+    r.update(_media_env_auto_restart(f"custom-workflow/{kind}"))
+    return r
+
+
+@app.delete("/api/engine/custom-workflow/{kind}")
+def custom_workflow_delete(kind: str):
+    from config import custom_workflow as cw
+    try:
+        r = cw.delete(kind)
+    except ValueError as e:
+        raise wb_errors.WorkbenchError("CONFIG", str(e))
+    r.update(_media_env_auto_restart(f"custom-workflow/{kind}/delete"))
+    return r
+
+
+# ---- ComfyUI 自动拉起（2026-11-30 用户定案：comfyapi 模式不用先手动开 CF） ----
+
+class ComfyLauncherIn(BaseModel):
+    install_dir: str | None = None
+    extra_args: str | None = None
+    enabled: bool | None = None
+
+
+@app.get("/api/engine/comfy-launcher")
+def comfy_launcher_get():
+    """拉起配置 + 实时状态（可达性 / 记录 pid / 入口探测）。"""
+    from config import comfy_launcher as cl
+    from h3_shared.comfy_autolaunch import detect_entry
+    from config.engine_mode import load as _em_load
+    cfg = cl.load()
+    det = {"mode": "none", "cmd_hint": "", "notes": []}
+    if cfg["install_dir"]:
+        p = Path(cfg["install_dir"])
+        if p.is_dir():
+            det = detect_entry(p)
+        else:
+            det = {"mode": "none", "cmd_hint": "", "notes": ["目录不存在"]}
+    st = {}
+    try:
+        from h3_shared.comfy_autolaunch import status as _st
+        st = _st(_em_load()["base_url"])
+    except Exception as e:                                 # noqa: BLE001
+        st = {"reachable": False, "error": str(e)}
+    return {"ok": True, **cfg, "entry": det, "status": st}
+
+
+@app.put("/api/engine/comfy-launcher")
+def comfy_launcher_put(body: ComfyLauncherIn):
+    from config import comfy_launcher as cl
+    try:
+        data = cl.save(body.model_dump(exclude_none=True))
+    except ValueError as e:
+        raise wb_errors.WorkbenchError("CONFIG", str(e))
+    restart = _media_env_auto_restart("comfy-launcher")
+    return {"ok": True, **data, **restart}
+
+
+@app.post("/api/engine/comfy-launcher/start")
+def comfy_launcher_start():
+    """立即拉起 ComfyUI 并等端口就绪（首次启动可能 1-3 分钟）。"""
+    from config import comfy_launcher as cl
+    from config.engine_mode import load as _em_load
+    from h3_shared.comfy_autolaunch import ensure_running
+    cfg = cl.load()
+    if not cfg["install_dir"]:
+        raise wb_errors.WorkbenchError("CONFIG", "请先填 ComfyUI 安装目录")
+    try:
+        r = ensure_running(_em_load()["base_url"], Path(cfg["install_dir"]),
+                           extra_args=cfg["extra_args"], wait_s=240.0,
+                           auto=False)   # 用户手动拉起 = 保持驻留意图，看门狗不回收
+    except Exception as e:                                 # noqa: BLE001
+        raise wb_errors.classify(e)
+    return {"ok": True, **r}
+
+
+@app.post("/api/engine/comfy-launcher/stop")
+def comfy_launcher_stop():
+    from h3_shared.comfy_autolaunch import stop
+    try:
+        return {"ok": True, **stop()}
+    except Exception as e:                                 # noqa: BLE001
+        raise wb_errors.classify(e)
+
+
+# ---- 工作流档案（2026-12-01「命名档案 + 通用默认 + 生成级切换」） ----
+
+@app.get("/api/engine/workflow-profiles")
+def workflow_profiles_get():
+    """每个 kind 的档案清单 + 当前通用默认（设置页/生成台共用）。"""
+    from config import workflow_profiles as wfp
+    return {"ok": True, **wfp.summary()}
+
+
+class WorkflowDefaultIn(BaseModel):
+    kind: str      # video / image
+    id: str        # official / sigma / custom
+
+
+@app.put("/api/engine/workflow-defaults")
+def workflow_defaults_put(body: WorkflowDefaultIn):
+    """设置通用默认工作流（生成时未单独指定就用它）。"""
+    from config import workflow_profiles as wfp
+    if body.kind not in ("video", "image"):
+        raise wb_errors.WorkbenchError("CONFIG", f"未知类型 {body.kind!r}（video/image）")
+    try:
+        return wfp.set_default(body.kind, body.id)
+    except ValueError as e:
+        raise wb_errors.WorkbenchError("CONFIG", str(e))
 
 
 @app.put("/api/settings/models")
@@ -2539,7 +2773,12 @@ def h3prompt_assemble_all(pid: str):
     from pipeline import storyboard_fix as sbf
     doc = sbf._rebuild_h3_prompts(board, script, cast_by_name, root=root)
     r = submissions_runner._sync_h3prompt_file(root, doc)
-    return {"ok": True, "written": r.get("written", 0)}
+    # storyboard.json 段内 h3Prompt 同步落盘（2026-11-30 替罪羊实测缺口：旧导入包
+    # 重拼只更新了 h3-prompt.json，seg.h3Prompt 还是旧废话——质量门/导出/导演台
+    # 读的都是 storyboard.json，必须一起换新。剥私有键后原子写。）
+    (root / "storyboard.json").write_text(
+        json.dumps(sbf._strip_private(doc), ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, "written": r.get("written", 0), "storyboard_synced": True}
 
 
 @app.post("/api/h3prompt/{pid}/{shot_id}/assemble")
@@ -2968,7 +3207,16 @@ def _video_refs_for_shot(root: Path, shot: dict) -> list[str]:
             p = root / str(f)
         if p.is_file() and str(p) not in refs:
             refs.append(str(p.resolve()))
-    return refs[:8]
+    refs = refs[:8]
+    # 2026-12-01 宫格参考开关：gridUse=True 且宫格图现存 → 殿后追加（声明行同步编号）
+    gr = shot.get("gridRef")
+    if gr:
+        p = Path(str(gr))
+        if not p.is_absolute():
+            p = root / str(gr)
+        if p.is_file() and str(p.resolve()) not in refs:
+            refs.append(str(p.resolve()))
+    return refs
 
 
 def _h3_chain_prev(root: Path, shot_id: str) -> str | None:
@@ -2988,6 +3236,19 @@ class H3ShotRunIn(BaseModel):
     aspect_ratio: str | None = None    # 画幅（"9:16" 等；None=项目出生设定 video_aspect）
     megapixels: float | None = None    # 分辨率面积 MP（0.1–16；None=项目出生设定 video_mp）
     video_plan: str | None = None      # 视频工作流 plan（engine/ 下 .json；None=项目出生设定 video_plan）
+    video_workflow: str | None = None  # 工作流档案（2026-12-01：official=官方长视频 / custom=极速视频；None=项目出生设定 > 全局默认）
+
+
+def _resolve_video_workflow(requested: str | None, res_cfg: dict) -> str:
+    """工作流档案解析：请求级 > 项目出生设定 resolution.video_workflow > 设置页通用默认。
+    返回服务端 workflow 参数值（custom / builtin）。"""
+    from config import workflow_profiles as _wfp
+    try:
+        pid, _fell = _wfp.resolve("video", requested,
+                                  (res_cfg or {}).get("video_workflow"))
+    except ValueError as e:
+        raise wb_errors.WorkbenchError("CONFIG", str(e))
+    return "custom" if pid == "custom" else "builtin"
 
 
 def _execute_cancellable(client, payload, *, timeout_s):
@@ -3079,6 +3340,7 @@ class H3CutRunIn(BaseModel):
     prompt: str | None = None            # 本次覆盖（缺省=build_cut_prompt 程序拼装）
     aspect_ratio: str | None = None
     megapixels: float | None = None
+    video_workflow: str | None = None    # 工作流档案（2026-12-01：official/custom；None=默认链）
     video_plan: str | None = None
 
 
@@ -3145,10 +3407,12 @@ def _job_h3cut(pid: str, shot_id: str, cut_idx: int, body: H3CutRunIn) -> dict:
     _ar = body.aspect_ratio or _res.get("video_aspect") or _pcfg.get("aspect")
     _mp = body.megapixels if body.megapixels is not None else _res.get("video_mp")
     _plan = body.video_plan or _res.get("video_plan") or None
+    _wf = _resolve_video_workflow(body.video_workflow, _res)
     payload = client.build_shot_video(
         prompt=prompt or "", seconds=seconds,
         width=int(body.width or 512), height=int(body.height or 512),
         seed=body.seed, aspect_ratio=_ar, megapixels=_mp, plan=_plan,
+        workflow=_wf,
         refs=None if _ff else (_merged[:8] or None),
         first_frame=_ff)
     result = _execute_cancellable(client, payload, timeout_s=3600.0)
@@ -3270,10 +3534,12 @@ def _job_h3shot(pid: str, shot_id: str, body: H3ShotRunIn) -> dict:
     _ar = body.aspect_ratio or _res.get("video_aspect") or _pcfg.get("aspect")
     _mp = body.megapixels if body.megapixels is not None else _res.get("video_mp")
     _plan = body.video_plan or _res.get("video_plan") or None   # 多工作流：请求级 > 项目出生设定
+    _wf = _resolve_video_workflow(body.video_workflow, _res)
     payload = client.build_shot_video(
         prompt=prompt or "", seconds=seconds,
         width=int(body.width or 512), height=int(body.height or 512),
         seed=body.seed, aspect_ratio=_ar, megapixels=_mp, plan=_plan,
+        workflow=_wf,
         refs=None if _continuation_wanted else (_merged[:8] or None),
         first_frame=str(_tail) if _continuation_wanted else None)
     compiled = {"prompt_source": "override" if body.prompt else
@@ -3509,6 +3775,7 @@ class H3ChainRunIn(BaseModel):
     aspect_ratio: str | None = None      # 画幅（None=项目出生设定 video_aspect）
     megapixels: float | None = None      # 分辨率面积 MP（None=项目出生设定 video_mp）
     video_plan: str | None = None        # 视频工作流 plan（None=项目出生设定 video_plan）
+    video_workflow: str | None = None    # 工作流档案（2026-12-01：official/custom；None=默认链）
 
 
 def _job_h3chain(pid: str, body: H3ChainRunIn) -> dict:
@@ -3549,6 +3816,7 @@ def _job_h3chain(pid: str, body: H3ChainRunIn) -> dict:
     _ar0 = body.aspect_ratio or _res.get("video_aspect") or _pcfg.get("aspect")
     _mp0 = body.megapixels if body.megapixels is not None else _res.get("video_mp")
     _plan0 = body.video_plan or _res.get("video_plan") or None
+    _wf = _resolve_video_workflow(body.video_workflow, _res)
     results, prev_id = [], None
     _total = len(ordered)
     for i, shot in enumerate(ordered, 1):
@@ -3590,6 +3858,7 @@ def _job_h3chain(pid: str, body: H3ChainRunIn) -> dict:
                 width=int(body.width or 512), height=int(body.height or 512),
                 seed=body.seed,
                 aspect_ratio=_ar0, megapixels=_mp0, plan=_plan0,
+                workflow=_wf,
                 refs=None if _ff else (_merged[:8] or None),
                 first_frame=_ff)
             result = _execute_cancellable(client, payload, timeout_s=3600.0)
@@ -4422,6 +4691,80 @@ if _DIST.is_dir():
 @app.on_event("startup")
 def _restore_jobs():
     wb_jobs.load_snapshot()     # 重启后最近任务可查（jobs.json 快照 → 内存）
+    # 外置 CF 自动回收看门狗（2026-11-30 用户定案）：auto 拉起的 CF 在
+    # 「CF 队列空 + 工作台任务清空」持续 60s 后直接杀进程树（用户手动拉起不受影响）。
+    try:
+        import sys as _sys
+        _svcs = str(Path(__file__).resolve().parent.parent / "services")
+        if _svcs not in _sys.path:
+            _sys.path.insert(0, _svcs)
+        from h3_shared.comfy_autolaunch import start_autostop_watchdog
+
+        def _busy() -> int:
+            jobs = wb_jobs.list_jobs(limit=50)
+            return sum(1 for j in jobs
+                       if (j.get("status") or "").lower() in ("running", "pending"))
+
+        _r = start_autostop_watchdog(_busy)
+        logging.getLogger("workbench.api").info(
+            "ComfyUI 自动回收看门狗已启动（空闲阈值 %ss%s）",
+            _r.get("idle_s"), "，已运行" if _r.get("already") else "")
+    except Exception as e:                                  # noqa: BLE001 —— 看门狗失败不阻断启动
+        logging.getLogger("workbench.api").warning("ComfyUI 自动回收看门狗启动失败：%s", e)
+
+
+# ---------- 舞蹈路线（简单改造 2026-12-02）：上传图/音乐/歌词 → 统一 Runner ----------
+@app.post("/api/dance/run")
+async def dance_run(
+        pid: str = Form(...),
+        route: str = Form("dance"),
+        seconds: float = Form(12.5),
+        prompt: str = Form(""),
+        lyric_text: str = Form(""),
+        base_url: str = Form(""),
+        images: list[UploadFile] = File(None),
+        music: UploadFile = File(None),
+        lyrics: UploadFile = File(None),
+        image_workflow: UploadFile = File(None),
+        video_workflow: UploadFile = File(None),
+        video_file: UploadFile = File(None),
+        project_file: UploadFile = File(None)):
+    """生成舞蹈/短剧任务并后台执行统一 Runner；返回任务 id 供轮询。不做分镜。
+
+    project_file：Skillpack（外部 AI）产出的完整 project.json——提供即原样执行，
+    其余表单项忽略（分层：程序只执行，创作归 Skillpack/AI）。"""
+    from pipeline import dance as dance_mod
+    try:
+        imgs = [(f.filename, await f.read()) for f in (images or []) if f and f.filename]
+        mus = (music.filename, await music.read()) if music and music.filename else None
+        lyr = (lyrics.filename, await lyrics.read()) if lyrics and lyrics.filename else None
+        iwf = (image_workflow.filename, await image_workflow.read()) \
+            if image_workflow and image_workflow.filename else None
+        vwf = (video_workflow.filename, await video_workflow.read()) \
+            if video_workflow and video_workflow.filename else None
+        vfile = (video_file.filename, await video_file.read()) \
+            if video_file and video_file.filename else None
+        pjf = (project_file.filename, await project_file.read()) \
+            if project_file and project_file.filename else None
+        return dance_mod.create_task(
+            pid, images=imgs, music=mus, lyrics_file=lyr, lyrics_text=lyric_text,
+            route=route, seconds=float(seconds), base_prompt=prompt,
+            image_workflow=iwf, video_workflow=vwf, video_file=vfile,
+            base_url=base_url.strip() or "http://127.0.0.1:8188",
+            project_file=pjf)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"舞蹈流水线启动失败：{type(e).__name__}: {e}")
+
+
+@app.get("/api/dance/status/{pid}/{task}")
+def dance_status(pid: str, task: str):
+    from pipeline import dance as dance_mod
+    try:
+        return dance_mod.task_status(pid, task)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
 
 
 if __name__ == "__main__":

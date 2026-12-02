@@ -34,6 +34,16 @@ SERVICE_ROOT = Path(__file__).resolve().parents[1]
 
 MIN_SIDE = 256
 CANVAS_MULTIPLE = 32
+
+
+def _load_custom(kind: str):
+    """读导入的自定义工作流（WB_CUSTOM_WORKFLOW_DIR 下 {kind}.json）；无 → None。"""
+    if not os.environ.get("WB_CUSTOM_WORKFLOW_DIR"):
+        return None
+    if str(SERVICE_ROOT.parent) not in sys.path:
+        sys.path.insert(0, str(SERVICE_ROOT.parent))     # h3_shared/
+    from h3_shared.comfy_submit import load_custom_workflow as _load
+    return _load(kind)
 MAX_DURATION_S = 20                      # 官方长视频口径上限（诚实拒绝更长）
 
 # 中性比例 → 官方 ResolutionSelector 枚举串（vendor/comfy_extras/nodes_resolution.py AspectRatio）
@@ -416,12 +426,45 @@ class WorkflowVideoEngine:
                  aspect_ratio: str | None = None,
                  megapixels: float | None = None,
                  refs: list[str] | None = None,
-                 first_frame: str | None = None) -> dict:
+                 first_frame: str | None = None,
+                 workflow: str | None = None) -> dict:
         _validate_canvas(width, height)
         if not isinstance(duration_s, (int, float)) \
                 or not 0.4 < float(duration_s) <= MAX_DURATION_S:
             raise MediaError("MEDIA_VALIDATION",
                              f"duration_s={duration_s} 非法：(0.4, {MAX_DURATION_S}]")
+        # 工作流档案路由（2026-12-01「多工作流切换」）：请求级 workflow 显式选择。
+        #   - "custom"  → 导入的自定义工作流（极速视频 DWD·全能参考）：占位符渲染
+        #     投外置 CF，refs 场景→人物→风格 → {{IMAGE1..9}} → Ref2VA ref_image 槽位
+        #     （按需槽位：refs 有几张连几张）；**链式续接（first_frame）回落 builtin**
+        #     ——尾帧几何锚定是 fl2v 语义，Ref2VA 不认识；
+        #   - "builtin" → 官方长视频冻结图（comfyapi→编译图投外置 CF；managed→本地
+        #     vendor），绝不走自定义路径（与旧自动行为的关键区别）；
+        #   - None      → 兼容旧自动行为：comfyapi + 已导入 + 非续接 → 自定义。
+        wf = str(workflow or "").strip().lower()
+        if wf not in ("", "custom", "builtin", "plan", "official"):
+            raise MediaError("MEDIA_VALIDATION",
+                             f"workflow={workflow!r} 非法（custom / builtin）")
+        if wf == "custom" and first_frame:
+            wf = "builtin"          # 续接请求回落官方长视频（fl2v 尾帧锚定分支）
+        if wf in ("custom", "builtin", "plan", "official") or not first_frame:
+            _custom_exists = _load_custom("video") is not None
+            _comfyapi = os.environ.get("WB_EXEC_MODE") == "comfyapi"
+            if wf == "custom":
+                if not _custom_exists:
+                    raise MediaError("MEDIA_VALIDATION",
+                                     "工作流档案=极速视频（自定义导入），但导入文件不存在"
+                                     "——请在设置页重新导入")
+                return self._custom_workflow_generate(
+                    prompt=prompt, duration_s=float(duration_s),
+                    width=int(width), height=int(height),
+                    seed=int(seed), refs=refs or [])
+            if not wf and _comfyapi and _custom_exists and not first_frame:
+                return self._custom_workflow_generate(
+                    prompt=prompt, duration_s=float(duration_s),
+                    width=int(width), height=int(height),
+                    seed=int(seed), refs=refs or [])
+        # —— builtin / 兼容旧自动路径：冻结图分支 ——
         ex = self._ensure()
         t0 = time.time()
         # 分支路由（2026-11-29 Continuity-Aware）：first_frame 在场 = fl2v 续接分支
@@ -565,6 +608,53 @@ class WorkflowVideoEngine:
             "simulated": False,
             "external": ext_url,
             "continuation": first_frame,
+        }
+
+    def _custom_workflow_generate(self, *, prompt: str, duration_s: float,
+                                  width: int, height: int, seed: int,
+                                  refs: list[str]) -> dict:
+        """导入工作流路径（2026-11-30「工作流导入入口」）：不编译不装载本地模型，
+        参考图直接上传 → 占位符渲染（含 {{SECONDS}}）→ 提交用户工作流 → 取回视频产物。
+        极速视频现为全能参考（Ref2VA 按需槽位）：refs 顺序=场景→人物→风格=Picture 编号；
+        续接请求已在 generate 路由回落 builtin（尾帧锚定是 fl2v 语义）。"""
+        import time as _t
+        doc = _load_custom("video")
+        if doc is None:
+            raise MediaError("MEDIA_VALIDATION", "自定义工作流缺失（导入文件被删除？）")
+        ext_url = str(os.environ.get("WB_EXEC_URL") or "")
+        if not ext_url:
+            raise MediaError("MEDIA_VALIDATION", "WB_EXEC_URL 未设置（ComfyUI 地址）")
+        from h3_shared.comfy_submit import (ComfyUIExecutor, ComfySubmitError,
+                                            render_custom_workflow)
+        t0 = _t.time()
+        exx = ComfyUIExecutor(ext_url, timeout_s=3600.0)
+        try:
+            ref_names = [exx.upload_ref(Path(p)) for p in refs]
+            graph = render_custom_workflow(doc, prompt=prompt, negative=None,
+                                           seed=seed, width=width, height=height,
+                                           seconds=duration_s, ref_names=ref_names)
+            outputs = exx.submit_and_wait(graph)
+            _nid, item = exx.pick_output(outputs, prefer_class="VHS_VideoCombine")
+            data = exx.fetch_bytes(item)
+        except ComfySubmitError as e:
+            raise MediaError(e.code, str(e))
+        suffix = ".mp4" if (item.get("filename") or "").lower().endswith(".mp4") \
+            else Path(item.get("filename") or "out.mp4").suffix.lower() or ".mp4"
+        return {
+            "data": data,
+            "suffix": suffix,
+            "timing": {
+                "load_s": 0.0,
+                "te_encode_s": None,
+                "sample_decode_s": round(_t.time() - t0, 1),
+                "node_cache_hits": 0,
+                "conditioning_cache": False,
+            },
+            "duration_s": float(duration_s),
+            "frames": None,
+            "simulated": False,
+            "external": ext_url,
+            "custom": True,
         }
 
     def unload(self) -> None:

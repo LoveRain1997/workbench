@@ -1,0 +1,5 @@
+# Video engine mode - copy to engine-mode.yaml to override (gitignored).
+#   comfyapi : use an external ComfyUI at base_url (recommended for distribution)
+#   local    : use the bundled h3-video-service on port 8122
+mode: comfyapi
+base_url: http://127.0.0.1:8188

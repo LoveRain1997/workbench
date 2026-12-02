@@ -312,6 +312,13 @@
             </div>
             <div class="card-foot">
               <AssetOps type="grid" :asset="f" />
+              <!-- 宫格图视频参考开关（2026-12-01）：与导演台同一份 gridUse 状态 -->
+              <el-button v-if="f.file" size="small" style="margin-left:auto"
+                         :type="f.use ? 'success' : 'warning'" plain
+                         :disabled="gridUseBusy === f.id"
+                         @click="toggleGridUse(f)">
+                {{ gridUseBusy === f.id ? '切换中…'
+                   : (f.use ? '出视频：使用 ✓' : '出视频：未使用') }}</el-button>
             </div>
           </el-card>
         </div>
@@ -663,6 +670,21 @@ function loadDone() {
 }
 const isDone = (type, a) => !!currentFile(type, a) || !!doneMap[a.id]
 
+/* ---------- 宫格图视频参考开关（2026-12-01）：使用=出视频殿后注入宫格图为构图锚点 ---------- */
+const gridUseBusy = ref('')
+async function toggleGridUse(f) {
+  if (gridUseBusy.value || library.demo) return
+  gridUseBusy.value = f.id
+  try {
+    const r = await api.gridUse(store.pid, f.id, !f.use)
+    f.use = !!r.use
+    ElMessage.success(r.use
+      ? `出视频时将使用该宫格图作为构图参考（${f.id}）`
+      : `已切换为未使用——出视频不再带宫格图（${f.id}）`)
+  } catch (e) { ElMessage.error(e?.message || '切换失败') }
+  finally { gridUseBusy.value = '' }
+}
+
 /* ---------- 宫格规划状态（2026-11-30 关键帧退役）：导演台「宫格规划」的段级状态。 ---------- */
 const gpState = ref({ planned: false, stale: false, done: 0, total: 0 })
 async function loadGridPlan() {
@@ -963,8 +985,20 @@ async function onBatchConfirm({ tasks, megapixels, skipDone } = {}) {
     }
   } catch { /* 后端不可达：放行（会诚实失败） */ }
   // 批量宫格依赖门：缺参考图的段一次性确认（silent=true 不触发单卡门）
+  // 2026-12-01 修订：同批已勾选、且排在宫格之前的设定图（角色→场景→道具→宫格串行）
+  // 不算"缺"——批量是逐条实时解析最新指针的，前面的设定图出完宫格就能引用到。
+  const genScenes = new Set(tasks.filter(t => t.type === 'scene').map(t => String(t.id)))
+  const genChars = new Set(tasks.filter(t => t.type === 'character').map(t => String(t.id)))
+  const nameOfChar = cid => (characters.value.find(x => x.id === cid || x.name === cid) || {}).name || cid
   const kfMiss = tasks.filter(t => t.type === 'grid')
-    .map(t => ({ id: t.id, miss: gridMissingRefs(findLiveByGenId('grid', t.id) || {}) }))
+    .map(t => ({ id: t.id, miss: gridMissingRefs(findLiveByGenId('grid', t.id) || {})
+      .filter(m => {
+        const mm = m.match(/^(场景|人物) (.+)$/)
+        if (!mm) return true                        // 道具等未覆盖类型维持原判
+        return mm[1] === '场景'
+          ? !genScenes.has(mm[2])
+          : !(genChars.has(mm[2]) || genChars.has(nameOfChar(mm[2])))
+      }) }))
     .filter(x => x.miss.length)
   if (kfMiss.length) {
     try {
@@ -1324,7 +1358,7 @@ function portraitSvg(c, uid) {
 </script>
 
 <style scoped>
-.lib-page { max-width: 1400px; }
+.lib-page { max-width: none; }   /* 2026-11-30 用户反馈「右侧留白太多」：去掉 1400px 帽子，卡片网格 auto-fill 自动吃满全宽 */
 .proj-tag { margin-right: 6px; }
 
 /* 画风锚点缩略图（页头 wb-sub 内联小图）：此前模板有 class 但本页从未定义样式——

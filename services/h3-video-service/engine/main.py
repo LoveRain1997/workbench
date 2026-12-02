@@ -120,6 +120,8 @@ class EngineState(EngineKernel):
             kw["refs"] = [str(x) for x in request["refs"]]
         if request.get("first_frame"):
             kw["first_frame"] = str(request["first_frame"])   # 续接（fl2v 分支路由）
+        if request.get("workflow"):
+            kw["workflow"] = str(request["workflow"])   # 工作流档案（custom/builtin）
         return kw
 
     def _finalize(self, result: dict, request: dict) -> dict:

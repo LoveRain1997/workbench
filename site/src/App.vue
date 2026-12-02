@@ -35,6 +35,9 @@
         <el-menu-item :index="queueLink">
           <el-icon><VideoPlay /></el-icon><template #title>{{ $t('app.menu.queue') }}</template>
         </el-menu-item>
+        <el-menu-item :index="danceLink">
+          <el-icon><Film /></el-icon><template #title>舞蹈流水线</template>
+        </el-menu-item>
         <el-menu-item index="/settings">
           <el-icon><Setting /></el-icon><template #title>{{ $t('app.menu.settings') }}</template>
         </el-menu-item>
@@ -225,6 +228,7 @@ const guideLink = computed(() => withPid('/guide'))
 const libLink = computed(() => withPid('/library'))
 const arrangeLink = computed(() => withPid('/arrange'))
 const queueLink = computed(() => withPid('/queue'))
+const danceLink = computed(() => withPid('/dance'))
 
 /* 重启后端 + 刷新前端：POST /api/system/restart-backend（后端派生分离进程自重启）。
  * 两阶段等待（2026-11-30 用户实测"重启后界面不刷新"根因：旧进程死前还有 ~2s

@@ -27,10 +27,46 @@
   --el-color-primary: #DB2777;
   --el-color-primary-light-3: #E861A6;
   --el-color-primary-light-5: #F096C4;
-  --el-color-primary-light-7: #F7BFDF;
-  --el-color-primary-light-8: #FADCEC;
+  --el-color-primary-light-7: rgba(219, 39, 119, 0.32);
+  --el-color-primary-light-8: rgba(219, 39, 119, 0.22);
   --el-color-primary-light-9: rgba(219, 39, 119, 0.12);
   --el-color-primary-dark-2: #B01D63;
+
+  /* success/warning/danger/info 亮色渐变（暗色适配，2026-11-30）：
+     light-7/8/9 = 半透明色调（plain 按钮底/禁用边框/Tag·Message·Alert 底），
+     light-3/5 = 提亮实色（plain 边框、filled hover、禁用文字）。
+     不覆盖则 EP 默认给近白色（奶油色），暗色界面里 plain 按钮全变白底。 */
+  --el-color-success: #22C55E;
+  --el-color-success-light-3: #4FD68B;
+  --el-color-success-light-5: #79E3AC;
+  --el-color-success-light-7: rgba(34, 197, 94, 0.32);
+  --el-color-success-light-8: rgba(34, 197, 94, 0.22);
+  --el-color-success-light-9: rgba(34, 197, 94, 0.12);
+  --el-color-success-dark-2: #16A34A;
+
+  --el-color-warning: #F59E0B;
+  --el-color-warning-light-3: #F7B550;
+  --el-color-warning-light-5: #F9C97E;
+  --el-color-warning-light-7: rgba(245, 158, 11, 0.32);
+  --el-color-warning-light-8: rgba(245, 158, 11, 0.22);
+  --el-color-warning-light-9: rgba(245, 158, 11, 0.12);
+  --el-color-warning-dark-2: #D97706;
+
+  --el-color-danger: #DC2626;
+  --el-color-danger-light-3: #E45555;
+  --el-color-danger-light-5: #EC8585;
+  --el-color-danger-light-7: rgba(220, 38, 38, 0.32);
+  --el-color-danger-light-8: rgba(220, 38, 38, 0.22);
+  --el-color-danger-light-9: rgba(220, 38, 38, 0.12);
+  --el-color-danger-dark-2: #B91C1C;
+
+  --el-color-info: #2563EB;
+  --el-color-info-light-3: #5C8DF2;
+  --el-color-info-light-5: #8FB0F5;
+  --el-color-info-light-7: rgba(37, 99, 235, 0.34);
+  --el-color-info-light-8: rgba(37, 99, 235, 0.24);
+  --el-color-info-light-9: rgba(37, 99, 235, 0.14);
+  --el-color-info-dark-2: #1D4ED8;
 
   --el-bg-color: #0F172A;               /* 页面底 */
   --el-bg-color-overlay: #192134;       /* 卡/弹层 */
@@ -46,10 +82,6 @@
   --el-border-color: rgba(255, 255, 255, 0.10);
   --el-border-color-light: rgba(255, 255, 255, 0.08);
   --el-border-color-lighter: rgba(255, 255, 255, 0.06);
-  --el-color-danger: #DC2626;
-  --el-color-success: #22C55E;
-  --el-color-warning: #F59E0B;
-  --el-color-info: #2563EB;
 
   /* 字体：Fira Sans 正文 / Fira Code 标题与数字 */
   --el-font-family: 'Fira Sans', 'Microsoft YaHei', system-ui, sans-serif;

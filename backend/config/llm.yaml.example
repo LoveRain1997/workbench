@@ -1,0 +1,12 @@
+# LLM provider config - copy to llm.yaml and fill in your own key.
+# llm.yaml is gitignored (secrets never committed). You can also configure
+# through the Settings page after startup - that writes llm.yaml for you.
+active_id: 'p01'
+providers:
+  - id: p01
+    preset: custom
+    name: My LLM
+    base_url: https://api.example.com/v1
+    api_key: sk-REPLACE_ME
+    model: your-model-name
+    temperature: 0.2

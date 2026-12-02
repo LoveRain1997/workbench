@@ -261,20 +261,31 @@ def dependents(root: Path, kind: str, aid: str) -> list[dict]:
     - review（已过期）：该镜已有成片 + 资产图修改时间晚于成片 → 成片用了旧图
     - info（仅提示）：其余一切（没生成过 / 资产未出图 / 图比成片旧）
 
-    - character：outline id → 角色名 → storyboard cuts[].characters（存名）匹配
-    - scene：art 场景 id → segments[].sceneId
-    - frame/prop：frame=自身条目；prop 暂无段级引用（cut.props 未落 storyboard 契约）→ 空
+    - character：资料库资产 id = 显示名；分镜 cut.characters 存 outline id（C01）→
+      outline 提供 id↔名双向映射，双向命中都算（段级缺 characters 时由 cuts 并集派生，
+      与 h3plan._seg_normalized 同源）
+    - scene：宫格化契约段只有 sceneIndex（1 起场次序）→ 用 h3plan._seg_scene_id
+      按剧本场序回填 sceneId 再比对（段级显式 sceneId 的旧契约直接比对）
+    - prop：cut.props 存 outline 道具 id（P01，2026-11-30 实证已落契约）→ cut 级
+      id↔名双向匹配
     """
     if kind == "grid":
         return []
     board = _read(root / "storyboard.json") or {}
-    name_by_id = {}
     outline = _read(root / "outline.json")
-    if outline:
-        name_by_id = {c.get("id"): c.get("name") for c in outline.get("characters", [])}
-    # cut.characters 可能存 outline id 也可能存角色名（demo/真实产物并存）——双匹配
-    names = {aid, name_by_id.get(aid) or aid, aid} if kind == "character" else {aid}
-    target = name_by_id.get(aid, aid) if kind == "character" else aid
+    oc = (outline or {}).get("characters", [])
+    name_by_id = {c.get("id"): c.get("name") for c in oc}
+    id_by_name = {v: k for k, v in name_by_id.items() if v}
+    prop_name_by_id = {p.get("id"): p.get("name") for p in (outline or {}).get("props", [])
+                       if isinstance(p, dict)}
+    prop_id_by_name = {v: k for k, v in prop_name_by_id.items() if v}
+    # cut 值可能是 outline id 也可能是显示名（demo/真实产物并存）——双向目标集
+    if kind == "character":
+        targets = {aid, name_by_id.get(aid) or aid, id_by_name.get(aid) or aid}
+    elif kind == "prop":
+        targets = {aid, prop_name_by_id.get(aid) or aid, prop_id_by_name.get(aid) or aid}
+    else:
+        targets = {aid}
     # 资产图路径与修改时间（过期判定基准：图比成片新才算过期）
     src_docs = {"character": "cast.json", "scene": "art.json", "prop": "art.json"}
     asset_mtime = None
@@ -282,12 +293,14 @@ def dependents(root: Path, kind: str, aid: str) -> list[dict]:
         doc = _read(root / src_docs[kind]) or {}
         pool = doc.get("characters" if kind == "character" else ("scenes" if kind == "scene" else "props"), [])
         hit = next((a for a in pool
-                    if (a.get("name") if kind == "character" else a.get("id")) == target), None)
+                    if (a.get("name") if kind == "character" else a.get("id")) in targets), None)
         af = str(((hit or {}).get("image") or {}).get("file") or "").strip()
         if af:
             fp = root / af
             if fp.is_file():
                 asset_mtime = fp.stat().st_mtime
+    if kind == "scene":
+        from pipeline.h3plan import _seg_scene_id   # 惰性导入（与上方 h3prompt 同例）
     out = []
     for ep in board.get("episodes", []):
         for seg in ep.get("segments", []):
@@ -295,16 +308,22 @@ def dependents(root: Path, kind: str, aid: str) -> list[dict]:
                 continue
             via = None
             seg_chars = [str(c) for c in (seg.get("characters") or [])]
-            if kind == "character" and (target in seg_chars or aid in seg_chars):
-                via = "segment.characters"
-            elif kind == "scene" and str(seg.get("sceneId")) == target:
-                via = "segment.sceneId"
-            else:  # 段级没挂的查 cut 级
-                for c in seg.get("cuts", []):
-                    cut_chars = [str(x) for x in (c.get("characters") or [])]
-                    if kind == "character" and (target in cut_chars or aid in cut_chars):
-                        via = "cut.characters"
-                        break
+            cut_chars = [str(x) for c in (seg.get("cuts") or []) for x in (c.get("characters") or [])]
+            cut_props = [str(x) for c in (seg.get("cuts") or []) for x in (c.get("props") or [])]
+            if kind == "character":
+                if any(x in targets for x in seg_chars):
+                    via = "segment.characters"
+                elif any(x in targets for x in cut_chars):
+                    via = "cut.characters"
+            elif kind == "scene":
+                sid = _seg_scene_id(root, seg)       # sceneIndex（1 起）→ sceneId 回填
+                if sid and sid in targets:
+                    via = "segment.sceneIndex"
+                elif str(seg.get("sceneId") or "") in targets:
+                    via = "segment.sceneId"
+            elif kind == "prop":
+                if any(x in targets for x in cut_props):
+                    via = "cut.props"
             if via:
                 vpath = root / "videos" / f"{seg.get('id')}.mp4"
                 has_video = vpath.is_file()

@@ -108,7 +108,7 @@ def validate_plan(project_root: Path, plan: dict, scene: dict) -> list[str]:
     for sh in plan.get("shots", []):
         if sh.get("seconds", 0) > cfg["maxShotSeconds"]:
             issues.append(f"{sh.get('shotId')} 秒数 {sh['seconds']} 超上限 {cfg['maxShotSeconds']}")
-        if not sh.get("frame"):
+        if not (sh.get("frameBrief") or sh.get("frame")):
             issues.append(f"{sh.get('shotId')} 缺首帧提示词")
     # 节拍覆盖：剧本台词行必须被认领（dialogue 子串匹配，未认领=「未入镜」）
     beats = [b.get("line", "") for b in scene.get("flow", []) if b.get("line")]

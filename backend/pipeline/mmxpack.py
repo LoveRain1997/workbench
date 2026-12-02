@@ -92,7 +92,7 @@ def _fallback_prompt(seg: dict, slots: list[dict], seconds: float) -> str:
         if not isinstance(cut, dict):
             continue
         size = str(cut.get("size") or "medium shot")
-        desc = str(cut.get("action") or cut.get("shot") or cut.get("frame")
+        desc = str(cut.get("action") or cut.get("shot") or cut.get("frameBrief") or cut.get("frame")
                    or "The action continues.")
         camera = str(cut.get("camera") or "Static Shot")
         head = "[Shot 1]" if k == 1 else f"At {_timecode(cursor)}, the camera cuts to:"
@@ -204,9 +204,13 @@ def export_mmxpack(pid: str, *, episode: int | None = None, out_path: Path | Non
                 refs.append({"index": pic - 1, "imageFile": rel, "fileName": name,
                              "type": "input", "subfolder": folder})
 
-            prompt = (prompt_by_id.get(seg_id)
-                      or (seg.get("h3Prompt") if _usable_prompt(seg.get("h3Prompt")) else None)
-                      or _fallback_prompt(seg, slots, seconds))
+            # 旧导入数据的 h3Prompt 可能带 <Subject N> 连续重复（2026-11-30 替罪羊实证）——
+            # 导出前统一坍缩（新拼装已在源头去重，这里兜底存量）
+            from pipeline.storyboard_fix import _collapse_subject_dups as _csd
+            _raw = (prompt_by_id.get(seg_id)
+                    or (seg.get("h3Prompt") if _usable_prompt(seg.get("h3Prompt")) else None)
+                    or _fallback_prompt(seg, slots, seconds))
+            prompt = _csd(_raw) if _raw else _raw
             _write_json(staging / folder / "group.json", {
                 "id": seg_id,
                 "prompt": prompt,

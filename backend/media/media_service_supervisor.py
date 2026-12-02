@@ -87,6 +87,20 @@ class MediaServiceSupervisor:
             env.update(_exec_env())
         except Exception:                                  # noqa: BLE001
             pass
+        # 导入自定义工作流目录（2026-11-30「工作流导入入口」）：comfyapi 模式且
+        # 用户已导入时，引擎执行优先投这张图（只填输入占位符）。无条件注入路径，
+        # 引擎侧自行判断存在性（managed 模式不读）。
+        try:
+            from config.custom_workflow import dir as _cw_dir
+            env["WB_CUSTOM_WORKFLOW_DIR"] = str(_cw_dir())
+        except Exception:                                  # noqa: BLE001
+            pass
+        # ComfyUI 自动拉起配置（2026-11-30）：引擎提交前探活失败 → 命令行拉起 CF
+        try:
+            from config.comfy_launcher import env as _cl_env
+            env.update(_cl_env())
+        except Exception:                                  # noqa: BLE001
+            pass
         if self.megapixels:
             env["MEDIA_IMAGE_MEGAPIXELS"] = str(self.megapixels)
         # 多目录模型仓（2026-11-30）：附加根经 env 传给引擎（folder_paths 附加注册）
@@ -159,19 +173,23 @@ class MediaServiceSupervisor:
         if self._log_file is not None:
             self._log_file.close()
             self._log_file = None
-        if proc is None or proc.poll() is not None:
-            return
-        if sys.platform == "win32":
-            # /t 杀进程树：Engine 是 Controller 的子进程，必须一起带走（§21.5）
-            subprocess.run(["taskkill", "/pid", str(proc.pid), "/t", "/f"],
-                           capture_output=True, timeout=timeout, check=False,
-                           creationflags=0x08000000 if sys.platform == "win32" else 0)
-        else:
-            proc.terminate()
-            try:
-                proc.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        if proc is not None and proc.poll() is None:
+            if sys.platform == "win32":
+                # /t 杀进程树：Engine 是 Controller 的子进程，必须一起带走（§21.5）
+                subprocess.run(["taskkill", "/pid", str(proc.pid), "/t", "/f"],
+                               capture_output=True, timeout=timeout, check=False,
+                               creationflags=0x08000000 if sys.platform == "win32" else 0)
+            else:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        elif proc is None and self.client.health_live():
+            # 跨代次兜底（2026-11-30 实测：后端重启后 restart 只拿到空句柄 →
+            # stop 空转 → start 撞见旧实例直接复用，设置永远不生效）：
+            # 服务由上一代后端拉起且还活着 → 按端口找 pid 杀进程树。
+            kill_by_port(self.kind, timeout=timeout)
         # 等端口真的释放，避免下一次启动撞上 TIME_WAIT 里的旧实例
         deadline = time.time() + timeout
         while time.time() < deadline:

@@ -1,0 +1,6 @@
+# Optional: local ComfyUI install directory for auto-launch (gitignored when real).
+# Leave install_dir empty / enabled false if you manage ComfyUI yourself or use
+# engine-mode.yaml comfyapi pointing at an already running instance.
+install_dir: ''
+extra_args: ''
+enabled: false

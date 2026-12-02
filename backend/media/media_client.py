@@ -171,14 +171,18 @@ class H3VideoClient(MediaClient):
     def build_shot_video(*, prompt: str, seconds: float, width: int, height: int,
                          seed: int | None = None, aspect_ratio: str | None = None,
                          megapixels: float | None = None, plan: str | None = None,
-                         refs: list | None = None, first_frame: str | None = None) -> dict:
+                         refs: list | None = None, first_frame: str | None = None,
+                         workflow: str | None = None) -> dict:
         """服务 /v1/execute 请求形状（官方长视频冻结图：Ref2VA 分支聚焦）。
 
         aspect_ratio（"9:16" 等中性比例）+ megapixels（0.1–16）请求级覆盖
         plan 内 ResolutionSelector（服务端按官方枚举编译，如 "9:16 (Portrait Widescreen)"）；
         缺省用 plan 默认（4:3 @ 1.5MP）。width/height 保留作服务端画布标注。
         plan（2026-11-29 多工作流）：engine/ 下 plan 文件名（如 graph_plan_turbo.json），
-        None=服务进程默认 plan。"""
+        None=服务进程默认 plan。
+        workflow（2026-12-01 工作流档案）：builtin=官方长视频冻结图；
+        custom=设置页导入的自定义工作流（极速视频 DWD，占位符渲染投外置 CF）；
+        None=服务端旧自动路由（comfyapi+已导入+非续接→custom）。"""
         payload: dict = {"prompt": prompt, "duration_s": float(seconds),
                          "width": int(width), "height": int(height)}
         if seed is not None:
@@ -189,6 +193,8 @@ class H3VideoClient(MediaClient):
             payload["megapixels"] = float(megapixels)
         if plan:
             payload["plan"] = str(plan)
+        if workflow:
+            payload["workflow"] = str(workflow)
         if refs:
             payload["refs"] = [str(r) for r in refs]
         if first_frame:

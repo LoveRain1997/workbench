@@ -1,0 +1,4 @@
+# Backend network settings - copy to server-settings.yaml to override (gitignored).
+# lan_mode: true  -> bind 0.0.0.0 (LAN access)
+# lan_mode: false -> bind 127.0.0.1 (local only, safer default)
+lan_mode: false
