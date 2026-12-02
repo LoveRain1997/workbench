@@ -2,6 +2,8 @@
 
 把一部小说自动改编成可发布的竖屏短剧：**LLM 五阶段流水线（大纲→角色→美术→剧本→分镜）+ 质量门 + 角色/场景/道具资产图 + 自适应分镜宫格 + H3 视频生成**。AI 自动打底全部产物，导演在工作台上对每个节点微调、重跑、定稿——「AI 自动打底 + 导演全程可微调」是产品的灵魂交互。
 
+![分镜导演台](docs/screenshots/07-director-bench.png)
+
 > **给 AI agent 的话**：本项目提供完整 CLI（`backend/cli.py`），你不需要打开浏览器就能驱动全流程——见下方 [CLI：AI 命令行接入](#cli-ai-命令行接入)。
 
 ---
@@ -17,6 +19,52 @@
 | **三种导出包** | AI 资料包（给云端 AI 跑五阶段）/ 导演包（给 ComfyUI H3 Director 插件直接出片）/ 物料包（外部生成产物回填） |
 | **断点续跑** | job 机制：LLM 429 / 门失败 / 中断后重跑自动跳过已完成单元；重生成全部版本化（`_v{n}` + history 链） |
 
+## 界面导览
+
+### 1 · 项目总览与新建向导
+
+新建只收「项目名 + 小说 txt」：集数、单集时长由小说体量自动推断，画幅/单段上限/画风锚点一屏定完，其他全部走默认、生成时按需覆盖。
+
+| 项目总览 | 新建向导 |
+|---|---|
+| <img src="docs/screenshots/01-projects.png" width="100%"/> | <img src="docs/screenshots/02-new-project.png" width="100%"/> |
+
+### 2 · 五阶段流水线
+
+大纲 → 角色 → 美术 → 剧本 → 分镜，每步「生成 → 过质量门 → 落盘」，出生设定（画幅/档位/单段上限/集数/画风锁）全链只读；右上「资料包」一键把小说 + 流水线能力 + 出生设定打给云端 AI 代跑，回传结果过本地同款质量门落盘。
+
+| 流水线主界面 | 资料包导出/导入 |
+|---|---|
+| <img src="docs/screenshots/03-pipeline.png" width="100%"/> | <img src="docs/screenshots/04-skillpack.png" width="100%"/> |
+
+### 3 · 资料库（资产枢纽）
+
+角色 / 场景 / 道具 / 分镜帧四类资产，卡片展示契约要点与生成状态；每个资产可单图重生成（版本化 `_v{n}` + history 链），原始契约 JSON 随时可查——数据永远以契约为准，图片只是契约的视觉化。
+
+| 角色契约与资产 | 场景契约与资产 |
+|---|---|
+| <img src="docs/screenshots/05-library-characters.png" width="100%"/> | <img src="docs/screenshots/06-library-scenes.png" width="100%"/> |
+
+### 4 · 分镜导演台（主战场）
+
+三栏工作区：左侧剧集/场次导航，中间分镜卡与关键帧画面，右侧提示词工作区（语义章节解析、参考素材、生成器）。检查器里每一项都来自契约 + 程序权威秒数，导演改的是「节点」，不是「碰运气重roll」。
+
+| 检查器 · 提示词工作区 | 审片 · 成片播放 |
+|---|---|
+| <img src="docs/screenshots/08-inspector-prompt.png" width="100%"/> | <img src="docs/screenshots/09-review.png" width="100%"/> |
+
+审片页支持对当前镜打批注（8 类问题下拉 + 转工单），批注可直接驱动重新生成：
+
+| 审片批注面板 | 生成调度（全项目队列） |
+|---|---|
+| <img src="docs/screenshots/10-review-notes.png" width="100%"/> | <img src="docs/screenshots/11-queue.png" width="100%"/> |
+
+### 5 · 设置
+
+LLM 多档案管理（base_url / api_key / model / 最大输出），密钥只存本地、永不入库；生图/视频引擎状态实时可见。
+
+![设置 · LLM 档案表](docs/screenshots/12-settings.png)
+
 ## 架构一览
 
 ```
@@ -30,7 +78,7 @@ backend/       Python FastAPI（9100）
   └─ config/      llm.yaml（密钥，永不入库）+ settings.py（档案校验）
 services/      生图 / 视频双服务（vendor ComfyUI 内核 + supervisor 按需拉起 + 空闲自动卸显存）
 projects/      用户项目数据（不入库）
-docs/          设计文档索引（docs/README.md）
+docs/          设计文档索引（docs/README.md）+ 界面截图（docs/screenshots/）
 ```
 
 ## 快速开始（分发版：三步走）
@@ -125,7 +173,7 @@ python backend/cli.py project status 我的项目 --json
 
 | 包 | 格式 | 去处 |
 |---|---|---|
-| **AI 资料包** | `skillpack.zip`（SKILL.md + 小说 + 五阶段规则 + 原版质量门脚本） | 发给外部 AI agent，按手册跑五阶段，回传 `result.zip` 导入（本地已有内容永不覆盖，过门才落盘） |
+| **AI 资料包** | `skillpack.zip`（SKILL.md + 小说 + 全量出生设定 + 画风锚 + 五阶段规则 + 原版质量门脚本） | 发给外部 AI agent，按手册跑五阶段，回传 `result.zip` 导入（本地已有内容永不覆盖，过门才落盘） |
 | **导演包** | `*.mmxpack.zip`（pack.json + asset_groups/NN + Picture 槽位媒体） | 本机 ComfyUI 插件 [ComfyUI_MiniMaxH3_Director](https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director)（作者 [B 站主页](https://space.bilibili.com/1997403556)）点「导入导演包」直接出片 |
 | **物料包** | `bundle.zip`（全部契约 JSON + 待生成清单） | 外部模型/人工生成产物后回填（过质量门才落盘） |
 
